@@ -94,7 +94,7 @@ installers and device data are excluded. See
 | Target | Download filename | Bundle size | Delta size |
 | --- | --- | ---: | ---: |
 | 4G r50 | `iPod_4.3.1.1-r50.ipepatch` | 36,270 bytes | 35,754 bytes |
-| 4G Rev A r50 (local preview) | `iPod_10.3.1.1-r50.ipepatch` | 36,279 bytes | 35,754 bytes |
+| 4G Rev A r50 | `iPod_10.3.1.1-r50.ipepatch` | 36,279 bytes | 35,754 bytes |
 | 5.5G r19 | `iPod_25.1.3-r19.ipepatch` | 16,499 bytes | 15,990 bytes |
 
 The filename identifies the required stock IPSW and Enhanced revision. The
@@ -118,9 +118,8 @@ regular 4G IPSW (SHA-256 `5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf84
 Its member name and updater manifest differ. The Rev A patch preserves that
 manifest and uses the validated r50 firmware member. The browser and Python
 helper reconstruct the pinned archive; no Rev A device flash has been reported.
-This third patch is local and has not been added to the linked GitHub release.
-
-The published pair reconstruct the exact archive through the public Python helper, native
+Fresh Brave and WebKit page checks are under `build/reva-4g-patch-01/`.
+The published patches reconstruct the exact archive through the public Python helper, native
 `bspatch` plus independent ZIP reconstruction, and both tested browser engines.
 Checksums verify consistency; an unsigned patch does not authenticate its author.
 No public installation method has been validated. These checks do not establish

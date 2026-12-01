@@ -380,7 +380,7 @@ the push command to the contributor; agents do not push.
 
 ## Publishing patches and the web app
 
-Publish the two reviewed `.ipepatch` files as GitHub Release assets using
+Publish reviewed `.ipepatch` files as GitHub Release assets using
 `<stock IPSW stem>-<revision>.ipepatch`, with their SHA-256 hashes from the release
 record. `SHA256SUMS` must use the published filenames. Do not upload IPSWs,
 device snapshots, private installers or the development `build/` tree. Users supply their own
