@@ -44,15 +44,17 @@ commands target the monochrome click-wheel 4G.
 
 ## Stock inputs and manifest scope
 
-The stock IPSWs remain at the repository root because the builders and native
-test fixtures use those paths. They are local files, not tracked source.
-The download links below point directly to Apple; both files match these pinned
+The regular 4G and 5.5G stock IPSWs remain at the repository root because the
+builders and native test fixtures use those paths. The Rev A stock IPSW is in
+ignored `build/reva-4g-patch-01/`. They are local files, not tracked source.
+The download links below point directly to Apple; all three files match these pinned
 SHA-256 values. The [tested compatibility chart](../README.md#tested-compatibility) distinguishes
 Apple's full package identifiers from the versions displayed in About.
 
 | File | Target | SHA-256 |
 | --- | --- | --- |
 | [iPod_4.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw) | Monochrome click-wheel 4G, software 3.1.1 | `576e05def7800e28cfd9a28ec36518964ab7a356f3b035e3fc223b0816be9ed9` |
+| [iPod_10.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2692.20060912.pODcW/iPod_10.3.1.1.ipsw) | Monochrome click-wheel 4G Rev A, software 3.1.1 | `b526ccf1c99406ee5863e2aba47d9a550699bfcab72c32cc97ec70137310070f` |
 | [iPod_25.1.3.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2967.20080313.Cnvkg/iPod_25.1.3.ipsw) | Enhanced Video 5.5G, software 1.3 | `840b2480ad5b692c098cb772c3d2bf8f58bf37557788782b596ac01c27ecdc32` |
 
 The ignored `inputs/local-manifest.json` records files copied during the original
@@ -73,7 +75,8 @@ keep both files intact. The patch contains a BSDIFF40 delta, not a complete
 firmware image, private installer, device backup or captured library.
 
 Use `<stock IPSW stem>-<revision>.ipepatch` for release filenames:
-`iPod_4.3.1.1-r50.ipepatch` requires `iPod_4.3.1.1.ipsw`, and
+`iPod_4.3.1.1-r50.ipepatch` requires `iPod_4.3.1.1.ipsw`,
+`iPod_10.3.1.1-r50.ipepatch` requires `iPod_10.3.1.1.ipsw`, and
 `iPod_25.1.3-r19.ipepatch` requires `iPod_25.1.3.ipsw`.
 
 The versioned manifest remains `ipod-enhanced-bsdiff-v1`. It records `format`,
@@ -207,10 +210,14 @@ requires separate validation.
 
 The builder uses pinned bsdiff4 and verifies stock/release identities and exact
 reconstruction before publishing a `.ipepatch`. It does not rebuild firmware.
+For Rev A, it verifies that Apple's firmware member equals the regular 4G member,
+then places the pinned r50 member into Rev A's original ZIP layout and updater
+manifest. The resulting archive and patch have their own pinned hashes.
 Choose fresh files in an existing directory:
 
 ```sh
 .venv/bin/python -B release_tools/build_patch.py --target ipod4g --stock iPod_4.3.1.1.ipsw --firmware build/ipod4g-r50-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r50.ipsw --output build/local/iPod_4.3.1.1-r50.ipepatch
+.venv/bin/python -B release_tools/build_patch.py --target ipod4g-reva --stock build/reva-4g-patch-01/iPod_10.3.1.1.ipsw --firmware build/ipod4g-r50-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r50.ipsw --output build/local/iPod_10.3.1.1-r50.ipepatch
 .venv/bin/python -B release_tools/build_patch.py --target ipod55g --stock iPod_25.1.3.ipsw --firmware build/ipod55g-oemplus-r19-attempt-03/iPod_25.1.3-oemplus-r19.ipsw --output build/local/iPod_25.1.3-r19.ipepatch
 ```
 

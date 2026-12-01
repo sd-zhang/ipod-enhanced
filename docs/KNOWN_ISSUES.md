@@ -11,6 +11,10 @@ and local validation. Broad positive feedback is not an exhaustive device test.
 | 4G | User confirms r50 works after flashing. It retains the host sort-title fix, shared top reveal and final-disc corrections. This is overall hardware acceptance, not a per-feature test record. r44/r45 remain withdrawn after the r45 boot loop. |
 | 5.5G | User confirms r19 works after flashing. Earlier overall feedback also reported gapless no longer problematic. Specific Clicker output, disc gestures and long-running timer checks were not separately reported. |
 
+The 4G Rev A stock IPSW contains the same uncompressed firmware member as the
+regular 4G package. A separate r50 patch preserves Rev A's updater manifest
+and passes local reconstruction checks. It has not been flashed on Rev A hardware.
+
 There is no current reproducible 5.5G gapless fault. The affected tracks were
 never identified, so no controlled comparison establishes a cause or credits a
 particular optimization. Decoder/output behavior remains stock. Investigate

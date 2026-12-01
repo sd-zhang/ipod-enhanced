@@ -1,6 +1,7 @@
 """Distribution packaging tests using synthetic archives and native bspatch."""
 
 import hashlib
+import io
 import shutil
 import subprocess
 import tempfile
@@ -49,6 +50,48 @@ class BuildTests(unittest.TestCase):
         applied = self.root / "lean.ipsw"
         apply_patch.apply_bundle(self.root / "lean", self.stock, applied)
         self.assertEqual(applied.read_bytes(), self.release.read_bytes())
+
+    def test_equivalent_stock_variant_preserves_its_updater_manifest(self):
+        variant = io.BytesIO()
+        with zipfile.ZipFile(variant, "w") as archive_file:
+            archive_file.writestr("Firmware-variant", self.old)
+            archive_file.writestr("manifest.plist", b"<plist>variant updater</plist>")
+        self.stock.write_bytes(variant.getvalue())
+        expected = io.BytesIO()
+        with zipfile.ZipFile(expected, "w") as archive_file:
+            archive_file.writestr("Firmware-variant", self.new)
+            archive_file.writestr("manifest.plist", b"<plist>variant updater</plist>")
+        self.profile.update(
+            member="Firmware-variant",
+            source_sha256=identity(variant.getvalue())["sha256"],
+            target_sha256=identity(expected.getvalue())["sha256"],
+            equivalent_release_member="Firmware-test",
+            equivalent_release_sha256=identity(self.release.read_bytes())["sha256"],
+            equivalent_source_firmware_sha256=identity(self.old)["sha256"],
+            equivalent_target_firmware_sha256=identity(self.new)["sha256"],
+        )
+        self.output = self.root / "variant.ipepatch"
+        build_patch.build_bundle(self.profile, self.stock, self.release, self.output)
+        with zipfile.ZipFile(self.output) as bundle:
+            bundle.extractall(self.root / "variant-bundle")
+        applied = self.root / "variant.ipsw"
+        apply_patch.apply_bundle(self.root / "variant-bundle", self.stock, applied)
+        self.assertEqual(applied.read_bytes(), expected.getvalue())
+        with zipfile.ZipFile(applied) as result:
+            self.assertEqual(result.read("manifest.plist"), b"<plist>variant updater</plist>")
+        self.output = self.root / "rejected.ipepatch"
+        for key in (
+            "equivalent_release_sha256",
+            "equivalent_source_firmware_sha256",
+            "equivalent_target_firmware_sha256",
+        ):
+            with self.subTest(pin=key):
+                valid = self.profile[key]
+                self.profile[key] = "0" * 64
+                with self.assertRaises(ValueError):
+                    build_patch.build_bundle(self.profile, self.stock, self.release, self.output)
+                self.assertFalse(self.output.exists())
+                self.profile[key] = valid
 
     def test_bundle_roundtrip_allowlist_and_checksums(self):
         self.build()

@@ -18,17 +18,19 @@ Apple IPSW to the patcher. Processing happens locally in your browser.
 | iPod model | Original Apple IPSW (Apple download) | Stock version in About | Patch | Hardware report |
 | --- | --- | --- | --- | --- |
 | Monochrome click-wheel 4G | [iPod_4.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw) | `3.1.1` | [iPod_4.3.1.1-r50.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r50-r19/iPod_4.3.1.1-r50.ipepatch) | Reported working after flashing |
+| Monochrome click-wheel 4G Rev A | [iPod_10.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2692.20060912.pODcW/iPod_10.3.1.1.ipsw) | `3.1.1` | `iPod_10.3.1.1-r50.ipepatch` (local preview) | Not tested on Rev A hardware |
 | 5.5G (Late 2006) | [iPod_25.1.3.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2967.20080313.Cnvkg/iPod_25.1.3.ipsw) | `1.3` | [iPod_25.1.3-r19.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r50-r19/iPod_25.1.3-r19.ipepatch) | Reported working after flashing |
 
-The filename links download the original IPSWs directly from Apple. Both
+The filename links download the original IPSWs directly from Apple. All three
 downloads have been verified against the SHA-256 values required by our patches.
 
-`4.3.1.1` and `25.1.3` are the full Apple firmware package identifiers used
+`4.3.1.1`, `10.3.1.1` and `25.1.3` are the full Apple firmware package identifiers used
 here. The stock About screen shows `3.1.1` and `1.3`; the enhanced builds add
 `/ r50` and `/ r19` respectively.
 
-These are the model/package combinations tested on our devices, not a claim
-that every capacity or hardware revision has been tested. Other models
+The regular 4G and 5.5G combinations have been reported working on devices.
+Rev A has matching stock firmware bytes and a host-verified r50 patch, but no
+separate device report. Other models
 (including the original 5G and 4G photo/color) and other firmware packages are
 unverified. Each patch requires the exact stock IPSW content: the patcher checks
 its SHA-256, not just its filename. [Stock checksums](docs/BUILDING.md#stock-inputs-and-manifest-scope)
