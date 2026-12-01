@@ -165,3 +165,16 @@ if (process.env.IPOD_WEB_REAL === '1') {
     assert.equal(result.sha256, expected);
   });
 }
+if (process.env.IPOD_WEB_REVA === '1') {
+  test('Rev A stock IPSW produces the pinned r50 archive', async () => {
+    const root = path.resolve(__dirname, '../..');
+    const directory = path.join(root, 'build/reva-4g-patch-01');
+    const variantPatch = new Uint8Array(fs.readFileSync(path.join(directory, 'iPod_10.3.1.1-r50.ipepatch')));
+    const result = await apply(
+      new Uint8Array(fs.readFileSync(path.join(directory, 'iPod_10.3.1.1.ipsw'))),
+      variantPatch
+    );
+    assert.equal(result.sha256, '5a94b7b6f7134a9dffacfd6ca178975755f869e6eea742562407c65cf7b24a1d');
+    await assert.rejects(apply(new Uint8Array(fs.readFileSync(path.join(root, 'iPod_4.3.1.1.ipsw'))), variantPatch), /original.*match/i);
+  });
+}

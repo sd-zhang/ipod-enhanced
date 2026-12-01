@@ -77,6 +77,9 @@ let browser;
 
   for (const [name, filename, patchPath, expected] of [
     ['4G r50', 'iPod_4.3.1.1.ipsw', patch4g, '6fc37ae7747831b543b57a2b08ea0bd9dc7a4431db003d308e7c3bf8a3f26a28'],
+    ['4G Rev A r50', 'build/reva-4g-patch-01/iPod_10.3.1.1.ipsw',
+      path.join(root, 'build/reva-4g-patch-01/iPod_10.3.1.1-r50.ipepatch'),
+      '5a94b7b6f7134a9dffacfd6ca178975755f869e6eea742562407c65cf7b24a1d'],
     ['5.5G r19', 'iPod_25.1.3.ipsw', patch55g, 'dabe75b6eccbb460b34f7e6080c3915eccae1f1879e2f2d66dddc61457fe334b'],
   ]) {
     await patchFile.setInputFiles(patchPath);

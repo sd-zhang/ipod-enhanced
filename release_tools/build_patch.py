@@ -31,6 +31,19 @@ PROFILES = {
         "source_sha256": "576e05def7800e28cfd9a28ec36518964ab7a356f3b035e3fc223b0816be9ed9",
         "target_sha256": "6fc37ae7747831b543b57a2b08ea0bd9dc7a4431db003d308e7c3bf8a3f26a28",
     },
+    "ipod4g-reva": {
+        "model": "iPod 4G monochrome Rev A",
+        "revision": "r50",
+        "member": "Firmware-10.3.1.1",
+        "stock_name": "iPod_10.3.1.1.ipsw",
+        "release_name": "iPod_10.3.1.1-gapless-navigation-complete-r50.ipsw",
+        "source_sha256": "b526ccf1c99406ee5863e2aba47d9a550699bfcab72c32cc97ec70137310070f",
+        "target_sha256": "5a94b7b6f7134a9dffacfd6ca178975755f869e6eea742562407c65cf7b24a1d",
+        "equivalent_release_member": "Firmware-4.3.1.1",
+        "equivalent_release_sha256": "6fc37ae7747831b543b57a2b08ea0bd9dc7a4431db003d308e7c3bf8a3f26a28",
+        "equivalent_source_firmware_sha256": "5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58",
+        "equivalent_target_firmware_sha256": "ec60d59870862085978151b36e85d4a376200abaf090746ae2237bb2ed3d566e",
+    },
     "ipod55g": {
         "model": "iPod 5.5G late 2006",
         "revision": "r19",
@@ -108,10 +121,20 @@ def build_bundle(profile, stock_path, release_path, output, *, include_tools=Fal
     release = checked_read(release_path, MAX_IMAGE)
     if identity(stock)["sha256"] != profile["source_sha256"]:
         raise ValueError("Stock archive does not match the pinned profile")
-    if identity(release)["sha256"] != profile["target_sha256"]:
-        raise ValueError("Release archive does not match the pinned profile")
     member = profile["member"]
     infos, original, comment = read_archive(stock, member)
+    if "equivalent_release_member" in profile:
+        if identity(original[member])["sha256"] != profile["equivalent_source_firmware_sha256"]:
+            raise ValueError("Stock firmware differs from the validated equivalent")
+        if identity(release)["sha256"] != profile["equivalent_release_sha256"]:
+            raise ValueError("Equivalent release archive does not match its pin")
+        _, equivalent, _ = read_archive(release, profile["equivalent_release_member"])
+        firmware = equivalent[profile["equivalent_release_member"]]
+        if identity(firmware)["sha256"] != profile["equivalent_target_firmware_sha256"]:
+            raise ValueError("Equivalent release firmware does not match its pin")
+        release = repack(infos, {**original, member: firmware}, comment)
+    if identity(release)["sha256"] != profile["target_sha256"]:
+        raise ValueError("Release archive does not match the pinned profile")
     _, target, _ = read_archive(release, member)
     if original["manifest.plist"] != target["manifest.plist"]:
         raise ValueError("Release changes the stock updater manifest")
