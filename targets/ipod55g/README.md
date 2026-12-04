@@ -15,6 +15,8 @@ status documents.
 - [Playback queue creation](#playback-queue-creation)
 - [Script-global lookup](#script-global-lookup)
 - [Clicker output choices](#clicker-output-choices)
+- [End-of-track handover](#end-of-track-handover)
+- [Stock media-type filtering](#stock-media-type-filtering)
 - [Stock platform boundary](#stock-platform-boundary)
 
 [Clock, Pomodoro, Main Menu integration and alarms](CLOCK_NATIVE.md) share a
@@ -609,6 +611,35 @@ The measured helper adds 644 code bytes and no data or BSS; it does not move
 the native heap boundary. Populated indexes pay an additional precheck before
 native cleanup; the benefit is strongest for the empty indexes in new queues.
 
+### r20 empty-cache scan
+
+In the queue-build profile every owned slot is empty on each of those calls,
+yet the helper still spends 767 instructions confirming it index by index and
+making its five unconditional native calls. r20 places
+[playlist_cache_scan.S](playlist_cache_scan.S) at the native entry instead.
+It reads all 244 owned words: indexes 1 through 48 of the five arrays and the
+four special slots. When none is set it returns zero, the helper's own result
+in that state. Any nonzero word branches to the unchanged helper from its
+beginning, so ascending reads, destructor order, callbacks that populate
+later slots and the final native return are retained. Index-zero words are
+skipped, as the native leaf never owns them. Nothing is kept between calls.
+
+| Native instruction fixture | Stock | r19 | r20 |
+| --- | ---: | ---: | ---: |
+| Empty-cache invalidation | 1,784 | 767 | 299 |
+| Queue build, 16 songs | 35,377 | 19,105 | 11,617 |
+| Queue build, 256 songs | 565,537 | 305,185 | 185,377 |
+| Queue build, 2,048 songs | 4,524,065 | 2,441,249 | 1,482,785 |
+| Fully populated invalidation | 3,368 | 3,855 | 4,151 |
+
+Queue building executes 39.3% fewer instructions than r19 and 67.2% fewer
+than stock, with no native leaf calls. A populated cache pays the 296
+instruction scan before the unchanged cleanup, 7.7% in the fully populated
+case. The scan adds 1,192 code bytes and no data or BSS. Whether a device's
+queue caches are empty during a real queue build has not been observed on
+hardware; a populated cache keeps r19 behavior. The profile script is
+`build/ipod55g-r20-review-01/queue_profile.py`.
+
 ### Regression coverage
 
 `test_playlist_cache_native.py` executes original and patched ARM and checks:
@@ -620,6 +651,10 @@ native cleanup; the benefit is strongest for the empty indexes in new queues.
 - Native queue cloning with filtering, reverse order, selected-song mapping,
   shuffle exclusions, empty results, allocation failure and actual notifications.
 - An empty-cache instruction budget and rejection of changed native contracts.
+- For r20, the scan against the helper alone: empty queues with unowned
+  neighbors set, each of the 244 owned words with three values, a fully
+  populated cache and the mutating-destructor case, comparing return value,
+  destructor calls, queue memory, callee-saved registers and cost.
 
 The exact-package verifier runs these tests alongside the feature, alarm, arena
 and preservation suites. Device song-opening, playback, Back navigation and
@@ -669,6 +704,905 @@ counts with supplied allocator, storage, display and OS boundaries, not device
 latency. `test_script_globals.py` verifies the production linked hook, and
 `verify_release.py` reruns it against the exact packaged image. Quick Scroll has
 a separate [entry-threshold contract](#native-quick-scroll).
+
+## End-of-track handover
+
+Decoding, trimming and output remain stock in every release. r22 changes
+only when the disk is powered around a track's end; see
+[r22 disk hold](#r22-disk-hold). The stock decision to request
+the next track is made in the Music UI, not in the audio engine. Its event
+handler at `0x1eeb54` owns a timer at UI `+0x490`, set to 500 ms at
+`0x1ec51c`. Each tick, and event type `0x23`, calls `0xa13c4` → `0xa13e8` →
+`0xd19d0`. While the engine reports playback, `0xd19d0` reads the position
+through `0x10bee4` and calls Next Track (`0xac148`) once it reaches the
+threshold at player `+0x29a0`. When the engine no longer reports playback it
+calls Next Track without that comparison.
+
+The threshold is the track's stop time or, when that is zero, the total at
+`+0x2998`, and is never above the total (`0xad194..0xad1bc`,
+`0xd1f88..0xd1fb0`). The total comes from the playback time table: `0xeb610`
+fills one 20-byte entry per queued track with start, stop and length from
+track `+0x5c`, `+0x60` and `+0x58`, and `+0x58` is the database length
+`mhit+0x28` in milliseconds.
+
+The engine reports its state through messages handled at `0xa05a8`. A type-0
+message stores its first payload byte as the engine state at global `+2` and
+posts event `0x23` to the registered listener through `0x13d6d4`. The Music
+UI's `0x23` handler at `0x1eeb80` runs the same check at once only when
+`ui+0x6dc`, `player+0x233` and `player+0x234` are all zero; otherwise the
+check waits for the next 500 ms tick. Next Track's core is `0xac4c4`, which
+picks the following track and hands it to `0xac6f4` or `0xeb610`. What those
+two do inside the engine, and how much decoded audio is still buffered when
+the engine reports, were not traced.
+
+### Withdrawn r21 length correction
+
+A host can store a length that runs past the audible samples. In the
+reporting library, files without a gapless tag received a length up to 25 ms
+beyond the audible span, and the user heard gaps on two continuous albums of
+that kind and none on one whose lengths are exact. r21 therefore replaced the
+load at `0xeba4c` so the time-table length became the audible sample count
+when the record had one within 100 ms of the stored length. The user flashed
+r21 and reports the same album still gaps. The length was not the cause, or
+not the only one; the change is removed from the source, and the later candidates r22 to r25 are built on r20. The
+r21 archive, its sources and its tests remain as evidence under
+`build/ipod55g-oemplus-r21-attempt-02/` and
+`build/ipod55g-r21-withdrawn-01/`.
+
+### Handover diagnostics
+
+`build.py --diag` produces a diagnostic image, not a release:
+`verify_package.py` rejects it, About shows `1.3 / d18`, and its manifest
+says so. It is the same build plus [diag.c](diag.c) and
+[diag_hooks.S](diag_hooks.S). Thirty-one native instructions become branches to
+trampolines that restore every register and the condition flags, run the
+displaced instruction and continue:
+
+| Site | Event recorded |
+| --- | --- |
+| `0xa05c8` | Engine message: type and first payload word |
+| `0x1eeb80` | Music UI receives event `0x23`, with the three gate flags |
+| `0x1eebfc` | 500 ms Music UI tick |
+| `0xa13e8`, `0xa15e0` | Periodic check entered; its pre-cache block finished |
+| `0xd1a14` | Engine state as mapped by `0x113e10` |
+| `0xd1ac4` | Threshold and position compared |
+| `0xd1b58` | Early-handover gates: stream `+0x2b8`, `+0x2b9`, `+0x2b6`, `+0x2a4`, `+0x2a8`, `+0x2ac` and settings `+0x7e0`, `+0x7e1` |
+| `0xac148` | Next Track requested at the end of a song |
+| `0xac4c4`, `0xac6f4`, `0xeb610` | Next Track core and the routine it hands the track to |
+| `0xa1494`, `0xa14b8`, `0xa14c8`, `0xa14f0`, `0xa1520`, `0xa1534`, `0xa1548`, `0xa155c`, `0xa1580`, `0xa1594`, `0xa15a4`, `0xa15c8` | The twelve tests of the next-track read-ahead block in `0xa13e8`, ending with the request `0x87cec` |
+| `0x120ee0`, `0x121004`, `0x225594` | Native file open (descriptor, path length and the four characters before its last dot), seek, and any read that takes 15 ms or more, or 2 ms or more around a track change (descriptor slot, bytes read, duration, position after the last seek, how that seek was made, caller). From d15 the bytes and the position count what the native read stored for its caller, whatever status it returned; earlier builds counted what was asked for, so a short or failed read moved the position too far. Log version 4 tells an absolute seek from no seek since the open; versions 2 and 3 wrote the same value for both |
+| `0x94e6c`, `0x94d80` | Power-client messages (client, value, caller), always for clients 5 and 6 and otherwise around a track change. Log version 3 keeps 24 bits of the caller; version 2, written by d05 to d09, kept 20 and so shows a vote cast from extension code 0x400000 too low |
+| `0xfc4fc`, `0x95f50` | Every type-0 cache range requested (file offset, length) and removed |
+
+The open and read sites are whole-call wrappers: the trampoline calls the
+native routine and returns its result. Neither routine reads stack arguments.
+The tick also samples settings `+0xb80` and keeps its changes.
+
+Each event carries the native microsecond timer (`0x60005010` through
+`0xa0b10`). Ticks, checks, comparisons, gates and the once-a-second position
+messages are kept for three seconds after an engine state message and, during
+playback, while the last compared position was within three seconds of the
+track's end or 1.5 seconds of its start; the rest are always kept. The
+read-ahead sites record nothing themselves: each pass of the block is reduced
+to the last test reached, its value, how many following tracks were found
+already cached and the first track examined, and that outcome is kept when it
+differs from the previous pass. A pass longer than 20 ms is also kept. The ring
+holds 2,048 events in the extension's zeroed memory. Nothing is written while
+the engine reports playback. On a tick at least three seconds after the engine
+reports paused or stopped, changed contents are written, and written again
+after any later tick that finds events other than that write's own open and
+receipt, to
+`iPod_Control\handover.log` (32,784 bytes) with the open, write and close
+calls the native Preferences writer uses (`0xa449c`, `0xa4d84`, `0xa4400`),
+from the same Music UI task that already calls that writer at `0x1ee91c`.
+`diag.py <file>` prints the log with intervals and also reads the first
+version's 512-event log.
+
+`test_diag_native.py` executes every hooked instruction in a release image and
+a diagnostic image from identical register, flag and stack state and requires
+identical results, and checks the event rules, ring wrap, the file calls and
+their arguments, a failed open, the unchanged native heap, and that the
+diagnostic build edits no native word a release leaves alone except its
+sites. The fixture supplies the clock and file calls. It does not show what
+the hooks or the file write cost on the device, so recorded timings include
+that unmeasured overhead.
+
+### First device log
+
+The user flashed the first diagnostic version, d01, and played the reported
+album on Now Playing. Its log (`build/ipod55g-diag-d01-log-01/`) holds the
+last 44 seconds, because that version let the position messages keep its
+window open. It contains two end-of-song changes of that album, tracks 3 to 4
+and 1 to 2, with manual track starts between them:
+
+| Observation | Change 3 to 4 | Change 1 to 2 |
+| --- | --- | --- |
+| Engine reports stopped (type 0, payload 2) at a position short of the stored length by | about 656 ms | about 646 ms |
+| Music UI receives event `0x23`, all gates zero, after | 0.5 ms | 0.6 ms |
+| Next Track requested after the engine report | 0.6 ms | 0.7 ms |
+| Next Track core flags; start-routine flags | `0x10`; 0 | `0x10`; 0 |
+| Engine reports playing after the start request | 15 ms | 15 ms |
+| Type-4 message, type-1 message, first position message after the start request | 332, 591, 800 ms | 339, 591, 803 ms |
+| Position of the new track starts advancing after the engine's stopped report | about 1.19 s | about 1.17 s |
+
+For the three manual starts in the same log the type-1 message follows the
+start request by 55 ms and the first position message by 96 ms, and for the
+one start with later position samples the position began advancing about
+0.43 s after its request. Start times of the position are extrapolated from
+the half-second samples.
+
+The Music UI therefore reacts to the engine within a millisecond; its timer
+and gate flags did not delay either change. Both changes are a stop followed
+by an ordinary start: the engine stops about 0.65 s short of the stored
+length and the next track's position does not move until about 1.2 s later.
+Whether the remaining 0.65 s is played or discarded is not visible in the
+log.
+
+The stock check has a second, earlier request that neither change took.
+After the comparison above, `0xd1b44..0xd1bdc` requests Next Track while the
+engine still plays, once the position is within 500 ms of stream `+0x2a4`
+(or within half the `+0x2a8..+0x2ac` span when settings `+0x7e1` is set),
+provided stream `+0x2b8`, `+0x2a4` and `+0x2b6` and settings `+0x7e0` are
+nonzero and stream `+0x2b9` is zero. `0xac148` then finds stream `+0x2b8` set
+and adds flag 8, which the core turns into start flag `0x20`. In both logged
+changes the engine's stopped report arrived more than 500 ms before the
+stored end, ahead of that window, and the core flags lacked 8.
+
+### Second device log
+
+The user flashed d02 and played three changes of the reported album and
+nineteen of an album reported to play without gaps, all reached by letting
+each track finish (`build/ipod55g-diag-d02-log-01/`, with `summarize.py`).
+
+- The early request is not how this firmware joins tracks. All 220 gate
+  samples on both albums read stream `+0x2b8` 0, `+0x2a4` 0 and settings
+  `+0x7e0` 0. Every change on both albums is the same sequence as in the
+  first log: engine stopped, Next Track with core flags `0x10`, start flags 0.
+- The engine reports stopped with 625 to 703 ms of the stored length left,
+  and in twenty of the twenty-two changes the next track's position starts
+  moving 640 to 700 ms after that report. Position is reported in steps of
+  about 23 ms and sampled every half second, so this places the new track's
+  start at the end of the old track's remaining audio to within about 50 ms.
+  That includes all three changes of the reported album. In these changes
+  the type-1 message follows the start request by 56 to 63 ms.
+- The two exceptions are the changes into and out of the one 48 kHz track
+  among 44.1 kHz tracks. There the type-1 message follows the start request
+  by 347 and 362 ms and the new position starts 70 to 110 ms late.
+- The two changes in the first log, on the same album and between the same
+  tracks, had the type-1 message 591 ms after the start request and the new
+  position about 0.5 s late. In that session the user had skipped between
+  tracks and sought to 24 s before the end of the second one; the history
+  before the first is not in the log.
+
+`gap_from_position.py` turns the position samples into a gap for each
+change: the time the next track's first sample played, minus the time the
+finished track's first sample played plus its audible length from the
+database sample count. The nineteen same-rate changes of the clean album
+give +15 to +26 ms for sixteen and about +50 ms for two, which is the
+method's offset and scatter; the reported album's three changes give +0,
++51 and -34 ms, inside that scatter. The two sample-rate changes give +108
+and +119 ms. Applied to the first log, the same two tracks give +572 and
++538 ms.
+
+So an uninterrupted change on this album is on time within the log's
+resolution, and both late changes recorded so far are about 0.55 s and follow
+a late start of the next track in a session with skips and a seek. What
+makes that start late has not been traced; d03 records the read-ahead
+decisions for it. The log cannot show a gap of a few tens of milliseconds or
+one inside the decoded audio.
+
+### Third device log
+
+The user flashed d03 and played 21 consecutive tracks of a third continuous
+album without seeking (`build/ipod55g-diag-d03-log-01/`, with `analyze.py`).
+Eleven of the twenty uninterrupted changes have a gap of 340 to 384 ms; the
+other nine are within the method's scatter. Every gap follows a start whose
+type-1 message arrives 572 to 576 ms after the start request, and every
+on-time change follows one at 57 or 58 ms. Each late start also has one
+pass of the periodic check lasting about 147 ms, a third of a second after
+the request, spent before the read-ahead block's third test.
+
+The read-ahead itself ran in every track: the request `0x87cec` for the next
+track returned 0, and the request for the track after it returned `0xff94`.
+All tracks are 44.1 kHz AAC of one kind, so neither a missing read-ahead nor
+a format change separates the late starts from the others.
+
+What separates the albums is the size of the file header. In each of these
+files the `moov` box precedes the audio and holds the embedded cover art
+(`layout.py` reads box headers only):
+
+| Album | Art per track | Audio begins at | Late starts recorded |
+| --- | --- | --- | --- |
+| Reported clean | 0.07 MB | 0.22 MB | 0 of 17 same-rate changes |
+| Third album | 1.31 MB | 1.33 MB | 11 of 20 |
+| Reported album | 2.70 MB | 2.75 MB | 2 of 5 |
+
+The second album the user described as gapping occasionally carries 1.2 to
+1.4 MB per track. This is an association across four albums, and no file
+has been changed to test it.
+
+Within the third album the late starts separate cleanly on time since the
+last read-ahead activity: every on-time change came 17 to 37 s after the
+last recorded read-ahead request, every late one 41 s or more. That points
+at a read the start still needs, served quickly while the storage is awake
+and slowly once it has idled. The cache loader is the task at `0xe1dbc`,
+woken through `0xb66c4`; it opens each entry's file and reads its pending
+ranges in pieces of at most `0x1e000` bytes. Which read a start waits on, and
+on which file and offset, is what d04 and d05 record.
+
+### Fourth device log
+
+The user flashed d04; it booted and played. The log
+(`build/ipod55g-diag-d04-log-01/`, with `reads.py`) covers six uninterrupted
+changes of a fourth album whose files carry 0.06 MB of art. All six starts
+are on time, with the type-1 message 59 or 60 ms after the request, including
+two whose last disk activity was 40 and 47 s earlier. It therefore holds no
+late start, and shows how an on-time one looks:
+
+- While settings `+0xb80` is 1 the loader reads the whole next file in one
+  burst, 3.0 to 4.4 MB in 0.3 to 1.1 s, in pieces of `0x1e000` and `0x7f80`
+  bytes, and the flag returns to 0 about a second later. Four of the six
+  loads began 18 s before the track's end, matching the 20,000 ms rule in
+  `0x91054`.
+- A start opens the same numeric name four times within 50 ms. The names
+  rise by 824 per track and are not file paths; the reads that follow are
+  `0x8000` bytes about once a second for 2 to 3 ms, the bit rate of the
+  playing track. These look like reads of the cached copy, not of the disk.
+
+d04 indexed its seek table by descriptor and descriptors proved to be
+multiples of four up to at least 248, so it recorded no read positions, and
+the once-a-second reads filled the ring. d05 indexes by descriptor slot,
+keeps short reads only around a track change and adds the power-client
+messages the loader sends through `0x94e6c` and `0x94d80`.
+
+### Fifth device log
+
+The user flashed d05 and played four tracks of the reported album, seeking
+toward the end of each (`build/ipod55g-diag-d05-log-01/`, with `reads.py`).
+Two of the three end-of-track starts are late, with the type-1 message 596
+and 598 ms after the request, and the log shows why:
+
+- While a track plays, the read-ahead request for the next one loads a
+  prefix of its file and stops. Twice the prefix was 2.62 MB and once
+  5.77 MB. The file's `moov` box, with its cover art, is 2.75 MB, so audio
+  begins beyond the smaller prefix.
+- At each late start the first read past the cached prefix, a few bytes at
+  file offset 2,754,420 where `moov` ends, takes 458 ms. It is the only slow
+  read in the start; the reads after it take 2 to 14 ms. Settings `+0xb80`
+  is 0 until the loader runs afterwards.
+- The on-time start follows the 5.77 MB prefix, which covers the same offset,
+  and has no slow read.
+
+So a late start is one read from an idle disk, needed because the start of
+the audio was not in the prefix. The prefix is whatever the cache could give
+when the request was made. Requests made a second or two into a track, while
+the playing file still fills the cache, get the least, which is why the
+third log's late starts were exactly those whose request came 41 s or more
+before the change. A file with a small header has its first audio inside any
+prefix seen so far.
+
+### Sixth device log
+
+The user flashed d09 (r23 with the recorder) and played the reported album's
+tracks 6 to 12 on Now Playing, the first five without touching them
+(`build/ipod55g-diag-d09-log-01/`, with `gap.py`, `continuity.py` and
+`timeline.py`). Each file is 7.4 to 10.8 MB with audio starting near 2.7 MB.
+
+- All six recorded changes are clean. Computed from the logged positions the
+  gaps are +4, +1, +47, +8, +43 and +48 ms, the range clean changes
+  have always given; the same album gapped by 330 to 680 ms before. The
+  type-1 message follows each request by 57 to 62 ms.
+- At four changes the next file had r23's two ranges, the 294,912-byte head
+  and a window of one to six blocks starting at the audio. Those starts read
+  nothing from the disk, and the head was removed 0.6 s after each.
+- At the other two the pool had one free block when the request was made, so
+  the head took it and no window was requested. Their audio came from the
+  disk at the change. The r22 hold had requested power 2.3 s earlier and
+  those reads took 4 to 52 ms, not 458 ms. So the hold does keep the disk
+  usable across the change on this unit. The task behind the two power
+  calls was traced afterwards; see [the power vote](#the-power-vote).
+- The hold requested power 1.9 to 2.3 s before every change, with the 5 s
+  release, as written.
+- No track stalled. For each of the five untouched tracks the time of its
+  first sample, measured from positions at its start and again at its end,
+  agrees within 43 ms.
+
+One thing the log shows that is not a fault but costs something. Exactly
+107.4 s after each start, and again at 226.3 s in the one track long enough,
+the decoder reads 512 bytes of the sample-size table (near file offset
+21 KB, moving 20,480 bytes each time). That part of the file is no longer
+cached, the disk is off, and the read takes 456 to 477 ms. The audio does
+not notice. The stock slide `0xb08d4` then acts as it is written to: an
+entry has one sliding range, and a wanted position (`+0x38`) below its start
+moves the range's start down to that position or lower
+(`0xb0968..0xb099c`) and reloads it through `0x1153d4`. So the range moves to 21 KB and is grown to
+eight blocks, which loads cover art, and every unreferenced entry, the next
+track's included, is dropped (`0x10bc70`). About a second later the audio
+reader misses, the same code moves the range back to the audio
+(`0xb09a0..0xb09c0`), and the read-ahead requests the next track again.
+Two of those later requests found one free block.
+
+This was first written up as stock behaviour that would happen to any file
+once its range had moved past its tables. That was wrong, and a later trace
+shows why: the stock parser asks the cache to keep `moov`, and with one
+range from byte 0 a later table read then leaves the slide alone. The
+request fails when no range holds all of `moov`, which is the case for a
+stock prefix shorter than the art and for every r23 or r24 start from a head
+and a window. So r23 and r24 do have this cost on art-heavy files, as stock
+has when its prefix ends inside the art. [r25](#r25-keeps-an-mp4-head)
+keeps the head so that the read is served from memory.
+
+A pass whose file cannot be given any range still runs r23's box walk
+first: ten times in the first 440 s of this log, 3 to 13 ms each from the
+open to the first request, with the cache lock `0x1081e070` held by native
+`0x87cec`. r24 asks the pool first and with nothing free makes the stock
+request without opening the file.
+
+### Seventh device log
+
+The user flashed d11 (r24 with the recorder, log version 3) and played the
+reported album from track 1 on Now Playing without touching it
+(`build/ipod55g-diag-d11-log-01/`, with `gap.py`, `continuity.py`,
+`timeline.py`, `pool.py` and their outputs).
+
+- All four recorded changes are clean: +9, +15, +16 and +13 ms from the
+  logged positions. The three tracks played from start to end agree on
+  their first-sample time within 12 ms.
+- The every-check vote runs as written. Where the next entry was not
+  complete the hold voted four, five and four times, about 500 ms apart,
+  the first 1.9 to 2.3 s before the change, each a hold followed by the
+  5 s release. The callers are logged whole, `0x73b3b0` inside the routine
+  and `0x73b3fc` in its hook, which the routine's tail call returns to.
+- At the first change the next file had only its head, and its audio came
+  from the disk in reads of 3 to 48 ms. At the second the file's window
+  reached its end, the entry was complete and the hold cast no vote; the
+  start read nothing from the disk. The last two had the head and a window
+  of nine and five blocks, with the votes cast because the entry was not
+  complete.
+- The loader cast no vote of its own in the last three seconds of any
+  track, so the case the every-check vote exists for, a loader release
+  replacing the hold, did not occur in this run. It stays covered by the
+  native task test only.
+- The pool check works. Thirteen passes found no free block, and the file
+  asked for was opened before none of them. `pool.py` gives 25 of 25 opened
+  first for the d09 log.
+- The table read described in the sixth log is unchanged: five reads
+  of 457 to 496 ms from a stopped disk in the middle of tracks, each
+  followed by the stock reload, none audible in the positions. The first
+  track, started from the menu with one range from byte 0, has none: its
+  table reads at the same two moments take 17 ms with no range requested
+  after them. [r25](#r25-keeps-an-mp4-head) follows from that difference.
+
+### r22 disk hold
+
+Native `0x91054` runs from the position check on each Music UI tick while
+the disk is idle. When the next track has no cache entry it waits until less
+than the playing entry's lead remains (`+0x174`: 20,000 ms, or 12,000 above
+1,000 kb/s, or 7,000 for a flagged kind), then calls `0xb66c4` once; the
+loader requests disk power and the read-ahead runs. When the next track has
+an entry it does nothing, however little of the file the entry holds.
+
+The native code requests disk power with two messages. `0x94e6c(client, 0)`
+powers the disk for a client and `0x94d80(client, ms)` schedules that
+client's release: the loader sends client 6 with 500 ms (`0xe1e14`,
+`0xe1e20`), and the read-ahead sends client 2 with 250 ms (`0x927e0`,
+`0x92820`, `0xabfa4`). In the fifth log both 458 ms reads came 8 and 10 s
+after the last disk use, so the disk is switched off well inside the native
+20 s lead.
+
+r22 replaces the `bl 0x91054` at `0xd1b40` with a call to
+[handover_hold_hook.S](handover_hold_hook.S), which runs native `0x91054`
+with the same arguments and then [handover_hold.c](handover_hold.c). Native
+`0x91054` is not modified. Inside the last 3,000 ms of a playing track, once
+per track in r22 and r23, the routine finds the next queue entry (`0x196418`, `0x1968c0`)
+and its cache entry (`0x99ca4`). If there is no entry, or native `0x904d4`
+under the cache lock `0x1081e070` reports it incomplete, it sends client 6's
+power message followed by a 5,000 ms release. A complete entry, no next
+track, a paused or stopped engine and any position outside the lead send
+nothing. The r22 routine is 352 bytes with a 40-byte hook and one word of state.
+
+The intent is that the disk is powered from about 2.5 s before the track's
+end until about 2 s after it, so the first read past the prefix costs
+milliseconds. r22 does not enlarge the prefix. The cost is a few seconds of
+disk power per track whose successor is not wholly cached; on a mechanical
+disk that is a spin-up, and 3 s may be too short for one.
+
+#### The power vote
+
+When r22 was written the receiver of the two messages had not been found,
+and the hold was recorded as an open exception to the rule that native
+services are reused only where their contracts have been traced. It has
+since been traced, and the exception is closed.
+
+Both routines build a 36-byte message (kind byte at `+0x10`, client at
+`+0x14`, time at `+0x18`, a caller value at `+0x20`) and send it with
+`0xa6770`, a kernel call (`0x84644`, operation 4) that queues it on queue
+`0x14` and waits for the reply. The task at `0x284b0c` is the only reader of
+that queue (`0x284b64`, `0x284b78`). It keeps a held flag (`0x1086bedc`) and
+a remaining time (`0x1086bf0c`) for each of 45 clients. On each pass it:
+
+- waits for a message, for at most the longest remaining time of any held
+  client, or without limit if a held client has none;
+- subtracts the time that passed from every held client that has a time, and
+  clears the flag of each that reaches zero (`0x284bd8..0x284c1c`);
+- applies a message. Kind 0, from `0x94e6c`, sets the client held with no
+  time limit and marks the request granted. Kind 2, from `0x94d80(client,
+  ms)`, replaces the client's remaining time with `ms + 1` and does not
+  change the flag, so it is a release for a client already held and nothing
+  for one that is not; a time of zero releases at once
+  (`0x284c68..0x284c98`). Kinds 1 and 3 to 6 are other requests and are not
+  used here;
+- posts whether any client is held (4) or none is (2) to the event object
+  from `0x25a974(0x40)`, and replies to the sender (`0x284d48..0x284e48`).
+
+So a vote is per client, a later timed message replaces an earlier one, and
+the disk is wanted while any client is held. The native loader and r22 both
+use client 6: a loader pass during r22's five seconds replaces them with the
+loader's own 500 ms. That is the answer to the question left open above. What
+the receiver of the posted event does to the disk was not traced further;
+the [sixth device log](#sixth-device-log) shows the effect, reads of 4 to
+52 ms at the two changes that needed the disk.
+
+#### r24 votes on every check
+
+r24 removes the once-per-track rule and the state word. Inside the last
+3,000 ms of a playing track every position check, about one each 500 ms,
+looks up the next track again and casts the vote again unless the entry is
+complete by then. A loader pass in those seconds can therefore shorten the
+hold only until the next check. The routine is 304 bytes with the same
+40-byte hook and no state. The installer and the validator also pin
+`0xa6770` and the whole task `0x284b0c..0x284e4c`.
+
+`test_handover_hold_native.py` executes the hook and routine for a missing,
+partly loaded and complete next entry, both sides of the lead, no next
+track, a paused or stopped engine, repeated checks and an entry that becomes
+complete between checks, and checks the order of the native calls and that
+native `0x91054` runs first with the same arguments. It also runs the native
+task's own loop on the two messages, one pass at a time with the kernel
+calls supplied: a vote holds a client, the timed message replaces its
+release, the loader's pair cuts a single vote short and a repeated vote
+restores it, clients are independent, and the disk stops being wanted when
+the last release runs out. The fixtures do not show the disk itself. The
+[sixth device log](#sixth-device-log) does, for diagnostic d09 with the
+once-per-track vote: at the two changes where the next track's audio was not
+cached, the reads at the change took 4 to 52 ms and there was no gap. The
+[seventh device log](#seventh-device-log) shows the every-check vote on
+diagnostic d11: four or five votes before each change that needed one, none
+before the change whose next entry was complete, and no gap. No loader vote
+fell inside a lead in that run, so the replacement case rests on the native
+task test.
+
+#### r25 votes only when the start is not cached
+
+Native `0x904d4` calls an entry complete when the node holding the file's
+last byte is loaded to its end. That is more than a start needs, so r22 to
+r24 voted at nearly every change. In the seventh log two of the three voted
+changes started from a head and a window of nine and five blocks and read
+nothing from the disk, yet client 6 was held for about seven seconds
+around each, from the first vote to five seconds after the last.
+
+r25 casts no vote either when the cache holds what a start reads, tested
+under the same cache lock:
+
+- the first `0x40000` bytes are loaded in a node at offset 0. That is what
+  the MP4 parser reads; an MP3 start reads ten bytes;
+- those bytes give the audio offset: the end of `moov` when `moov` follows
+  an `ftyp` of at most 4 KiB, or ten plus the ID3v2 size bytes as native
+  `0x277a60` adds them;
+- 512 KiB from that offset, or the rest of a shorter file, are loaded in one
+  node, counted from the 32 KiB piece the stream fetches there.
+
+It reads the nodes with native `0x99c00` and `0x99c54` and the first
+block's bytes at block `+0x10` (`0x9b880`). A node of type 2 anywhere, as
+`0x904d4` also refuses, a type other than 0 or 1 on either node, any other
+file layout, a malformed size and anything not yet loaded leave the vote as
+r24 casts it.
+
+Neither test counts unless the [start gate](#r25-keeps-an-mp4-head) will
+reuse the entry: its first type-0 range starts at byte 0, or r25's own
+answer to the gate accepts its kept head. An entry whose range has slid
+does not pass, so a track that follows itself or comes round again while
+still cached gets the vote: native code is about to load it from the disk.
+r22 to r24 cast none there when the entry counted as complete. The hold
+routine, the gate routine and their two hooks are one block of 1,268 bytes
+with no state.
+
+The evidence that such a start needs no disk: the four and three starts
+from a head and a window in the sixth and seventh logs, and the second
+log's uninterrupted changes on r20, which has no hold, where a stock prefix
+held the audio start. `test_handover_hold_native.py` runs the routine with
+the native lookups on node lists for a head and a window, a stock prefix
+on both sides of the 512 KiB, an ID3 head and window, a kept head, short
+files, other layouts and malformed sizes, and for complete entries the
+gate will and will not reuse. It runs the gate routine alone and native
+`0x87b94` around it, with stock's own gate beside it, on twelve node lists:
+new entries, a kept head with the window at the audio, slid, still loading
+or gone, a head without a block, stock's arrangement after its first slide
+and a head with nothing recognizable in it. `test_read_ahead_skip_native.py`
+follows one track with the native allocator: loaded as a track about to
+play, reusable, head kept, still reusable with the parser's read and the
+first audio copied from memory, and no longer reusable once the slide has
+freed the blocks behind the reader, beside stock on the same file. Not
+shown: an r25 change on a device, and any MP3 start.
+
+### Stock file cache
+
+Traced to find a way to load the next track's audio without its cover art.
+
+- The pool at settings `+0xb94` is made of 512 KiB blocks; `0xb0280` sizes it
+  from `0x9d9d0()` rounded up to whole blocks. The fifth log shows twelve
+  blocks on the reporting unit: every load is a whole number of 524,160-byte
+  pieces, the playing track never holds more than twelve, and read-aheads got
+  five or eleven.
+- A cache entry holds one file. `0x1153d4` requests its data: first the whole
+  file as one type-0 range (`0xfc4fc(entry, 0, size, 0)`), and if the pool
+  cannot supply that, a prefix of `min(size, free pool bytes)` from the same
+  offset. `0xa8d38` allocates a range's blocks all or nothing. So the
+  read-ahead prefix is exactly the blocks free when it is requested.
+- The loader task `0xe1dbc` fills pending ranges in pieces of at most
+  `0x1e000` bytes; a type-0 or type-1 range is pending while its loaded count
+  differs from its length (`0x10e904`). Type-3 ranges are written, not read.
+- Ranges and reader views (type 1, with their parent range at `+0x18`) sit in
+  one list per entry ordered by file offset (`0xa29cc`). `0x99c00` finds the
+  range that contains a read.
+- For the playing track, `0x10e994` compares the play position with the time
+  at which the loaded range ends and calls `0xb66c4` inside the entry's lead;
+  `0xb08d4` then slides that entry's first type-0 range forward: it frees the
+  blocks behind the reader's first view (`0xfd188`), moves the range's
+  offset, extends it from the pool, and drops every unreferenced entry
+  through `0x10bc70(settings, 1)`. It acts only on entries with a use count
+  and only on type-0 range index 0.
+- One path of that slide uses a register it has not set. When the wanted
+  position is inside a fully loaded range and the first block does not end
+  before it, so nothing can be freed, `0xb09ec..0xb09fc` goes to the
+  comparison at `0xb0a48` with r8 as the routine's only caller, the
+  periodic check `0xa13e8`, left it: a track record pointer, or whatever
+  that routine's own caller held. Unless that happens to equal the range's
+  offset, the range is given that value as its offset and reloaded there,
+  and the next read that misses moves it back. The seventh log has one
+  case, 384 ms after a table-read reload: the range is removed and
+  requested again at offset 1 KB, and half a second later at the reader's
+  position. [r25 sets that register](#r25-gives-the-slide-its-missing-value).
+- `0x904d4` calls an entry complete when the range holding the last byte is
+  loaded to the end of the file.
+- `0x1153d4` refuses a partial load outright when the entry's kind flag
+  (`+0x171`, from track byte `0x8b` bit 5) is 1, under 3 MiB of the pool is
+  free and the file is at least 3 MiB (`0x1154bc..0x1154d8`).
+- The loader reads into a range's blocks holding only the entry lock at
+  `+0x10` (`0xe1ff4`); views are added under the one at `+8` (`0xa8c9c`).
+  Stock paths that free blocks of a live entry hold both (`0xb091c`,
+  `0xb0924`).
+
+With the reported album's files, 2.75 MB of art precedes the audio, and five
+free blocks hold 2.62 MB: the whole read-ahead is sample tables and cover
+art.
+
+### r23 read-ahead skips embedded art
+
+r23 changes the read-ahead request only. [read_ahead_skip.c](read_ahead_skip.c)
+replaces the first request in `0x1153d4` (the `bl 0xfc4fc` at `0x115438`).
+For a read-ahead of a following track (that routine's evict argument 0 and
+read-ahead argument 1) it opens the file with the native calls the loader
+uses, reads box headers, and looks for `ftyp` of at most 4 KiB followed by
+`moov` containing a `udta` box among its first sixteen children. When that
+`udta` box leaves at least 1 MiB to skip, it requests two type-0 ranges:
+
+- the head, from 0 to 64 KiB past the start of `udta`, at least `0x48000`
+  bytes, rounded up to 4 KiB. The native parser reads `0x40000` bytes from
+  the start of the file;
+- the window, from 64 KiB before the end of `udta`, rounded down to 4 KiB,
+  for the rest of the file or the free pool bytes, whichever is less. That
+  is where the tags after the art and the audio begin.
+
+The current track's own requests (until
+[r25](#r25-skips-the-art-for-a-track-about-to-play)), every other file
+layout, every read or open failure and a failed head request take the stock
+request, as does the case in which stock would refuse a partial load of a
+flagged kind. r23 and
+r24 do not handle MP3 files with art in an ID3 tag;
+[r25](#r25-read-ahead-skips-an-id3-tag) does.
+
+The stock slide in `0xb08d4` takes type-0 range index 0, which by offset
+order would be the head, and its reload path removes and re-requests that
+one range. The `bl 0x99c54` at `0xb08fc` therefore calls
+`ipod55g_read_ahead_window`, which keeps stock code away from an entry
+while it has two type-0 ranges. An entry with one returns it as stock does.
+With two it returns no range, so `0xb08d4` leaves the entry for its next
+pass, while the reader is still inside the head, while the loader has not
+finished the head, or while any view has the head as parent. Otherwise it
+removes the head with native `0x95f50`, holding both entry locks, and
+returns the window, now index 0. r23 adds 1,472 code bytes (r24, with the
+pool asked first, 1,468; r25, 1,904) and no state, and
+keeps the r22 disk hold for whatever is still not in memory.
+
+An earlier r23 (`attempt-01` to `-03`, with diagnostic d08) removed the head
+under one lock, returned the head to the stock slide while the reader was in
+it, and did not apply the flagged-kind refusal. A review against the stock
+code found all three before it was flashed; the private installer refuses
+those archives.
+
+`test_read_ahead_skip_native.py` runs both routines with supplied file
+calls over real and malformed layouts, and runs native `0x1153d4`, the
+native allocator, range list, containment, completeness and removal on a
+twelve-block pool with five blocks free. There the stock request yields one
+range of five blocks that holds the tables and not the audio start; r23
+yields a one-block head and a four-block window that hold the tables, the
+trailing tags and the audio start, and the gap between is not held. A file
+without large art produces the same ranges as stock for every pool state
+tried. The tests also cover the exact 1 MiB threshold on both sides, the
+flagged-kind refusal, and that the head is kept while it is loading, viewed
+or still being read.
+
+Not shown by these tests: the stock loader filling two ranges, the reader
+and parser working across them, the slide after the head is dropped, and
+whether any view keeps the head alive. If a view did, the window of a file
+larger than the pool would not slide. The diagnostic build records each
+range requested and removed, and the [sixth device log](#sixth-device-log)
+shows all of this working on the device: four starts played from the two
+ranges with no disk read, the head was removed 0.6 s after each start, and
+the tracks then played to their ends without a stall.
+
+### r25 keeps an MP4 head
+
+Traced to explain the mid-track read of the sixth and seventh logs.
+
+- The MP4 open parser `0x22a054` walks the top-level boxes and, once it has
+  seen `moov` and `mdat`, issues control `0x34` with the offset and size of
+  `moov`: `0x20371c` calls `0xa8c9c(entry, offset, length, 1)`, a type-1
+  request to `0xfc4fc`. It ignores the result. This happens once, at open.
+- When a loaded node holds the region, the request makes a type-1 node that
+  shares that range's blocks, with the range as parent. At the first slide
+  `0xfd188` cuts those blocks out of the range and leaves the node with
+  type 1 and parent 0; the range goes on behind it. Otherwise the request
+  wants its own blocks, all or nothing, and returns 0 without them.
+- The cache read `0x2038b0` does not move the wanted position (`+0x38`)
+  for a read inside the entry's first type-1 node. Any other read sets it.
+  It copies from the node that holds a read only when the read does not
+  start below the offset of the first node in the entry's list
+  (`0x203a24..0x203a3c`); otherwise, and when no node holds the read, it
+  sets the slide flag `+0x156` (`0x203a54`) and reads the file directly.
+- Teardown `0x10a4c4` frees a node's blocks when its parent is 0.
+
+So a track started with one range from byte 0 keeps `moov` for its whole
+life, six blocks for the reported album's files. After the first slide the
+range is the first node in the list, at a higher offset than the kept node
+behind it, so a table read is still read from the file; what the kept node
+prevents is the move of the wanted position and the reload that follows.
+That matches the seventh log's first track, whose table reads take 17 ms
+at 4 KiB steps from a disk used 38 s earlier, with no range requested. With
+a head and a window no node holds all of `moov`; the
+request is not recorded, but every logged start of that kind later missed
+its table read, so it did not get its blocks. r23 and r24 then removed the
+head: the decoder's next table read, 107 s in, missed, moved the
+wanted position to 21 KB and set the flag, and the slide reloaded the cache
+from there.
+
+r25 does not remove an MP4 head. At the moment r23 removed it (reader past
+it, fully loaded, no node viewing it, both entry locks held) and when the
+entry has no type-1 node at all, `ipod55g_read_ahead_window` sets the head's
+type to 1 and its parent to 0, which is the node `0xfd188` leaves. From then
+on `0x99c54` counts one type-0 range, the window, so the hook answers as
+stock. The head is also the first node in the list, so table reads are
+copied from it and do not reach the disk at all, which stock's kept node
+does not achieve. Its block, two for very long tables, is held until
+teardown where a normal start holds all of `moov`. An ID3 head holds no tables but is kept
+in the same way, so that the entry stays reusable (see the start gate
+below). An entry that already has a type-1 node has the head removed as
+before. If the parser's request does find six free
+blocks, the tables are kept by that node and the loader reads `moov`, art
+included, as it also would for a stock prefix; r25 does not change that.
+
+Two native routines look at an entry's first type-0 range without going
+through the hook, and both were traced after a review asked.
+
+- The start gate. Every start goes through `0x92750`, which asks `0x87b94`
+  whether the track has a cached entry it can use: it must have a type-0
+  range whose offset is 0 (`0x87bc4..0x87bec`). If not, `0x92750` casts a
+  power vote and loads the file again through `0x87cec` with evict 1. A new
+  entry passes, with one range or with a head and a window. An entry that
+  is playing stops passing once its range no longer starts at 0: for stock
+  at its first slide, about a minute into a file larger than the cache; for
+  r23 and r24 when the head is removed, a moment after the start, so that
+  starting the same art-heavy track again in its first minute reloads it
+  from the disk where stock would not. r25 answers the gate's range lookup
+  (the `bl 0x99c54` at `0x87bd0`) with `ipod55g_reuse_gate`: the stock
+  range when it starts at byte 0, and otherwise the kept head, but only
+  while that head is the entry's first node, has no parent, and the cache
+  still holds what a start reads, by the same test the
+  [hold](#r25-votes-only-when-the-start-is-not-cached) uses. The track then
+  starts again from memory until the window's first blocks are freed, which
+  is where stock stops as well. An ID3 head is kept for the same purpose.
+  When the gate will not reuse an entry, the hold keeps the disk on for a
+  track about to follow itself.
+- The reclaim. `0x9aae8` frees cache blocks when another part of the
+  firmware asks for some, first from other entries and then from the
+  playing entry's first type-0 range through `0x112a5c`. That is the window
+  once the head has been kept or removed. In the moment before, it is the
+  head: the routine can free its leading blocks and move its offset, and
+  where it trims the tail it sets the length and the loaded count to whole
+  blocks, more than was loaded. The hook therefore keeps a head only if it
+  still starts at 0, has blocks and ends on a 4 KiB boundary, and removes
+  it otherwise. No head in the sixth or seventh log was altered: all were
+  removed at 294,912 bytes.
+
+`test_read_ahead_skip_native.py` runs this with the native allocator, range
+list and lookups: after the hook the head is the entry's first type-1 node
+with its block, a table read and the parser's read are found in it, the art
+between is not held, the entry still counts as complete, a later request to
+keep all of `moov` is refused, teardown returns every block, and the node
+has the fields of one made by the stock request and `0xfd188`. It also runs
+stock `0xb08d4` through the hook in its three cases, with the reader inside
+the window, below its start and past its end: the window is freed, moved
+and reloaded exactly as a single range and the head and its block are
+untouched. And it runs the cache read `0x2038b0` itself on both
+arrangements, with the stream and file calls supplied: after stock's first
+slide a table read seeks and reads the file and asks for the slide, with
+the wanted position unchanged; with r25's kept head the same read is
+copied from memory and nothing else happens. It runs the native reclaim on
+an entry whose head is still its first range, which leaves the head
+claiming its whole block, and the hook then removes it. Not executed: the
+loader. r25 boots on the reporting unit; no log of it exists.
+
+### r25 gives the slide its missing value
+
+The stock slide `0xb08d4` reads r8 on one path before setting it, as
+described under [Stock file cache](#stock-file-cache): with the wanted
+position inside a fully loaded range and no block to free, the range's
+offset is compared with whatever the caller left in r8, and when they
+differ the range is moved there and reloaded. Every other path sets r8
+first (`0xb0968`, `0xb09bc`, `0xb09cc`, `0xb0a24`).
+
+The hook at `0xb08fc` already supplies that routine with the range. It now
+also sets r8 to the range's offset before returning, so the comparison
+holds and a pass with nothing to free changes nothing. `0xb08d4` saved its
+caller's r8 on entry and restores it on return, so nothing outside sees
+the change. The offset the comparison uses is the one `0xfd188` returns,
+which is the range's own unless the entry's first view still belongs to
+the range and is cut out of it there; in that case alone r8 is left as the
+caller had it and stock behaves as before.
+
+`test_read_ahead_skip_native.py` runs the hook with r8 as a caller might
+leave it, for one range, a kept head beside it, a view that owns its
+blocks, a view still cut from the range, no range and a head still being
+read. It runs stock `0xb08d4` on the stock image and on r25 with the
+wanted position in the first block of a slid, fully loaded range and three
+values of r8: stock drops the range and asks for it again at r8, r25
+leaves it untouched and clears the request. A range with a view still to
+be cut from it gives the same result on both images. Not shown: the path
+on a device with r25.
+
+### r25 skips the art for a track about to play
+
+r23 and r24 replace native `0x1153d4`'s request for the whole file and act
+only for a following track (evict 0, read-ahead 1). A track the user starts
+is loaded by the same routine with evict 1, and took the stock prefix: for
+the reported album's files twelve blocks from byte 0, 2.75 MB of them art.
+The parser's request to keep `moov` then succeeds and holds six blocks for
+the track's life. The seventh log's first track shows the cost: six blocks
+of audio, a refill every 48 s, and one free block for the next track, which
+got a head and no window and started from the disk under the hold.
+
+r25 moves the hook to the routine's second request, the prefix at
+`0x1154fc`, and leaves the first native. Native code reaches the prefix
+after the request for the whole file has failed, after it has evicted the
+other entries when told to, and after its own refusal of a small partial
+load of a flagged kind, so r25 no longer repeats that refusal or asks the
+pool before opening the file: the length it is handed is already the
+smaller of the file and the free bytes, and zero goes straight to the stock
+request. A whole file that fits is loaded whole by native code, art
+included.
+
+The routine's two callers decide what its registers hold there. `0x87cec`
+loads a new entry with read-ahead 1 and evict 0 or 1; the slide `0xb08d4`
+reloads a range at the reader's position with evict 1 and read-ahead 0. The
+eviction loop uses r4 and r5 as cursors and leaves both 0, so at the prefix
+request r5 is nonzero only for the slide's reload. The hook passes r5, and
+the head and window are requested only when it is 0, the offset is 0 and
+the length is not.
+
+`test_read_ahead_skip_native.py` runs native `0x1153d4` through the hook
+for both kinds of new entry with an entry list for the eviction loop to
+walk, for a whole file that fits, for the flagged-kind refusal and for the
+slide's reload. With the native allocator it starts an art-heavy track with
+evict 1 while another entry holds seven blocks: stock ends with six blocks
+of kept `moov` and six of audio; r25 with one block of head, kept for its
+tables, and eleven of audio from the window on, and the parser's request to
+keep `moov` is refused for want of blocks. Not shown: such a start on a
+device. The two-range entry itself is the one the sixth and seventh logs
+show playing; what is new is that it is created while the track is already
+wanted.
+
+### r25 read-ahead skips an ID3 tag
+
+An MP3 carries its art in an ID3v2 tag at the start of the file, so the
+stock read-ahead spends its blocks on it in the same way. On the reporting
+unit 2,575 of the 11,016 music files are MP3, every one starts with an
+ID3v2 tag, and 79 have a tag large enough for the rule below (1.1 to 3.9 MB
+skipped). No MP3 has been played in any device log.
+
+The native MP3 start was traced first:
+
+- `0xd0664` picks the header routine by file type; type 0 is `0x2778f0`.
+  It reads ten bytes, compares three with `ID3`, takes the audio offset as
+  ten plus the four size bytes shifted by 21, 14 and 7 bits and added
+  unmasked (`0x277a60..0x277a88`), seeks there and reads a frame header,
+  156 and 2,204 bytes for the VBR headers and the next frame header. It
+  stores the offset at info `+0x10`. Without a tag it seeks back to 0.
+- The decoder's open `0x1279a4` copies that offset (`0x127e68`), seeks to it
+  and reads `0x800` bytes for the VBR header (`0x127f04..0x127f7c`), and
+  seeks to it again before decoding (`0x12802c..0x128054`). This routine was
+  read, not executed.
+- Nothing in either routine reads the tag's contents or the end of the
+  file. The image holds the characters `ID3` in two places only: that
+  routine's literal (`0x277d18`) and a four-character chunk code
+  (`0x1a1c70`, used by `0x1a1bec`).
+
+So when a read-ahead file is not a box and starts with `ID3`,
+`read_ahead_skip.c` computes the same offset and, if it lies inside the
+file, asks for a head of `0x40000` bytes and a window from 64 KiB before the
+offset, rounded down to 4 KiB, under the same 1 MiB threshold, pool limit
+and flagged-kind refusal as an MP4. One more seek and one ten-byte read are
+made, only for a file whose first eight bytes are not a valid box. The MP4
+path is unchanged.
+
+`test_read_ahead_skip_native.py` covers the requests for tagged files on
+both sides of the threshold, malformed and truncated headers, and the pool
+limit. Its `NativeMp3Start` executes stock `0x2778f0` on tagged files with a
+supplied stream: the routine reads bytes 0 to 9 and then only within 4 KiB
+after the audio offset, reports the offset the skip computes, including for
+size bytes with the top bit set, and both reads fall inside the head and
+the window. Not shown by these tests: the decoder's own reads, and an MP3
+start on the device. The r22 hold still covers whatever is not in memory.
+
+### Withdrawn r22 wake
+
+The first r22 (`build/ipod55g-oemplus-r22-attempt-01` and `-02`, with
+diagnostic d06) changed the compare at `0x91104` so that a partly loaded
+next entry took native `0x91054`'s no-entry branch and woke the disk inside
+the native lead. Re-reading the fifth log showed the
+disk is off again within seconds of a wake, so a wake up to 20 s early would
+not reach the track change. Its sources are under
+`build/ipod55g-r22-wake-withdrawn-01/` and the private installer refuses
+both release archives and d06 as install sources. It still recognizes them
+when installed, so that they can be replaced.
+
+The two release archives were never flashed. Diagnostic d06 was: the
+installer receipt `build/ipod55g-install-backups/20261204T034512Z-91e29edf/`
+records it, written before the withdrawal, and the device held a log from it
+(`build/ipod55g-diag-d06-log-01/`). That log has one track change, the reported
+album's track 1 to 2 after a scrub to 31 s before the end. The loader requested
+power once, 18.9 s before the end, as the change intended. The read-ahead had
+loaded about 1 MB of the next file, all cover art; its audio starts at
+2.75 MB. The first audio reads at the change took 5 to 48 ms and the gap
+computed from positions is -29 ms, the value clean changes give. One change
+does not show that the wake caused this: after the scrub the current file was
+being read from disk about once a second until roughly 3 s before the change,
+which by itself keeps the disk in use. Two of those reads took 463 ms and
+464 ms, one of them starting just after the loader's 500 ms release.
+
+## Stock media-type filtering
+
+The stock importer copies `mhit+0xd0` into track halfword `+0xb6`. Predicate
+`0x1142a8` rejects a track whose type is nonzero and shares no bit with the
+query's include mask at `+0xc2c`, or shares any bit with its exclude mask at
+`+0xc30`. An untyped track passes both. `0xb2894(query, include, exclude)`
+fills both masks from one eight-entry table, so an entry cannot be changed
+for one use without changing the other:
+
+| Entry | Mask | Used as |
+|---:|---:|---|
+| 0 | `0` | no filter |
+| 1 | `0x12d` | include at `0x1b2f04`, `0x1b3f14`, `0x1e7bb8`, `0x1ed984` |
+| 2 | `0x62` | include at `0x2456e0`, `0x246ba0` |
+| 3 | `0x2` | exclude at `0x1b3f14`, `0x1e7bb8`; include at `0x245140` |
+| 4 | `0x20` | include at `0x2466b0` |
+| 5 | `0x40` | include at `0x244fd8`, `0x24559c` |
+| 6 | `0x21` | include at `0x16bea8` |
+| 7 | `0x4` | exclude at `0x245140` |
+
+Entry 1 includes the podcast (`0x4`) and audiobook (`0x8`) bits, so those
+callers accept both kinds; with entry 3 as the exclusion only movie-typed
+tracks are removed. Which menu each call site serves has not been traced.
 
 ## Stock platform boundary
 

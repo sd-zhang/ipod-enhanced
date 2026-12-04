@@ -1,4 +1,4 @@
-"""Execute the 4G About version getter and stock font with release revision r50.
+"""Execute the 4G About version getter and stock font for an r50 or r51 package.
 
 The native string conversions and UI property getter run unchanged. Font
 initialization/measurement use the stock implementation; framebuffer storage,
@@ -6,6 +6,7 @@ resource lookup and OS display locks are supplied. This is not an LCD test.
 Run repository Python outside the macOS sandbox for Unicorn JIT access.
 """
 import argparse
+import json
 from pathlib import Path
 import unittest
 
@@ -17,7 +18,7 @@ from verify_resources import directory
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'build/navigation-qol-complete/iPod_4.3.1.1-gapless-navigation-complete-r36.ipsw'
-DISPLAY_VERSION = '3.1.1 / r50'
+REVISIONS = (50, 51)  # packages this tree's validators accept
 OUT, UI = 0x10010000, 0x10018000
 
 
@@ -27,7 +28,10 @@ class AboutVersion(unittest.TestCase):
         image = bytearray(load_image(BASE))
         before = bytes(image)
         metadata = install(image)
-        self.assertEqual(metadata['display_version'], DISPLAY_VERSION)
+        # The builder under test always writes this tree's own revision.
+        from about_version import DISPLAY_VERSION as built
+        self.assertEqual(metadata['display_version'], built)
+        self.assertEqual(built, f'3.1.1 / r{REVISIONS[-1]}')
         self.assertEqual(len(image), len(before))
         self.assertEqual(image[:0x766a4], before[:0x766a4])
         self.assertEqual(image[0x766d0:], before[0x766d0:])
@@ -56,7 +60,7 @@ class AboutVersion(unittest.TestCase):
         self.assertEqual(m.call(0x7669c, OUT), 0)
         count = m.read(OUT) & 0xffff
         actual = bytes(m.cpu.mem_read(OUT + 2, count * 2)).decode('utf-16le')
-        self.assertEqual(actual, DISPLAY_VERSION)
+        self.assertEqual(actual, self.display)
         self.assertEqual(bytes(m.cpu.mem_read(OUT - 16, 16)), b'\xa5' * 16)
         end = 2 + count * 2
         self.assertEqual(bytes(m.cpu.mem_read(OUT + end, 528 - end)), b'\xa5' * (528 - end))
@@ -70,9 +74,9 @@ class AboutVersion(unittest.TestCase):
             pointer = m.read(OUT)
             self.assertEqual(pointer, UI + 0x1520)
             actual = bytes(m.cpu.mem_read(pointer, 256)).split(b'\0')[0].decode('utf-8')
-            self.assertEqual(actual, DISPLAY_VERSION)
+            self.assertEqual(actual, self.display)
             self.assertEqual(bytes(m.cpu.mem_read(UI, 0x1520)), b'\xa5' * 0x1520)
-            end = 0x1520 + len(DISPLAY_VERSION) + 1
+            end = 0x1520 + len(self.display) + 1
             self.assertEqual(bytes(m.cpu.mem_read(UI + end, 0x2000 - end)), b'\xa5' * (0x2000 - end))
 
     def test_existing_about_controls_resources_and_scripts_are_preserved(self):
@@ -88,7 +92,7 @@ class AboutVersion(unittest.TestCase):
         m.call(0xf745c, CONTEXT)
         m.call(0x66efc, LIST, CONTEXT)
         widths = []
-        for key, text in ((0x2576, 'Version'), (0x2578, DISPLAY_VERSION)):
+        for key, text in ((0x2576, 'Version'), (0x2578, self.display)):
             m.cpu.mem_write(style_at, resources['Type'][1][key])
             m.call(0xcac44, LIST, style_at, CONTEXT, align_at)
             m.cpu.mem_write(text_at, text.encode('ascii') + b'\0')
@@ -103,4 +107,9 @@ if __name__ == '__main__':
     parser.add_argument('candidate', type=Path)
     args = parser.parse_args()
     AboutVersion.image = load_image(args.candidate)
+    # The package validator checks this metadata against the image bytes.
+    revision = json.loads((args.candidate.with_suffix('.artifacts')
+                           / 'about-version.json').read_text())['revision']
+    assert revision in REVISIONS, 'unsupported About revision'
+    AboutVersion.display = f'3.1.1 / r{revision}'
     unittest.main(argv=[__file__], verbosity=2)

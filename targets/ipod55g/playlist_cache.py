@@ -13,8 +13,11 @@ def apply(image, symbols):
     ):
         if hashlib.sha256(image[start:end]).hexdigest() != digest:
             raise ValueError('changed native playlist cache contract')
-    target = symbols['ipod55g_playlist_invalidate']
-    if target < 0x7358c0 or target & 3 or target+4 > len(image):
-        raise ValueError('invalid playlist cache helper placement')
-    struct.pack_into('<I', image, 0x1137c4, branch(0x1137c4, target))
+    # r20: the native entry reaches the empty-cache scan, which falls back to
+    # the r9 helper whenever any owned word is set.
+    for name, size in (('ipod55g_playlist_invalidate', 644), ('ipod55g_playlist_scan', 1192)):
+        target = symbols[name]
+        if target < 0x7358c0 or target & 3 or target+size > len(image):
+            raise ValueError('invalid playlist cache helper placement')
+    struct.pack_into('<I', image, 0x1137c4, branch(0x1137c4, symbols['ipod55g_playlist_scan']))
     return [0x1137c4]

@@ -13,7 +13,7 @@ from verify_disc_contract import audit as audit_disc_contract
 TEXT = 0x7358c0
 
 
-def audit_about_version(stock, image, *, required=False):
+def audit_about_version(stock, image, *, required=False, revision=None):
     """Independently constrain the sole display binding; retain older candidates."""
     old, new = resources(stock), resources(image)
     at, size = old['View'][0x5fdc]
@@ -30,10 +30,21 @@ def audit_about_version(stock, image, *, required=False):
     assert actual == expected, 'About Version binding/layout contract'
     assert 0x7141 in new['Str '], 'missing About revision string'
     at, size = new['Str '][0x7141]
-    assert image[at:at+size] == b'1.3 / r19\0', 'About revision string contract'
+    # r21 was withdrawn and is not an accepted label.
+    shown = {b'1.3 / r19\0': 19, b'1.3 / r20\0': 20, b'1.3 / r22\0': 22, b'1.3 / r23\0': 23,
+             b'1.3 / r24\0': 24, b'1.3 / r25\0': 25}.get(bytes(image[at:at+size]))
+    assert shown is not None, 'About revision string contract'
+    # A caller that knows the declared revision must see exactly that label:
+    # the accepted labels differ from one another by single bits.
+    assert revision is None or shown == revision, 'About revision string contract'
+    revision = shown
     assert image[0x9ee70:0x9eed8] == stock[0x9ee70:0x9eed8], 'About stock version getter preservation'
-    return {'revision': 19, 'text': '1.3 / r19', 'native_view': '0x5fdc',
+    return {'revision': revision, 'text': f'1.3 / r{revision}', 'native_view': '0x5fdc',
             'stock_version_getter_preserved': True}
+
+
+SCAN_WORDS = 298
+SCAN_SHA = 'af55334afa71510e31b8ce640065b6f008beae0103070578659259238994297e'
 
 
 def audit_playlist_cache(image, symbols):
@@ -44,7 +55,190 @@ def audit_playlist_cache(image, symbols):
     original = struct.pack('<I', 0xe92d4070) + image[0x1137c8:0x1137f4]
     assert hashlib.sha256(original).hexdigest() == '9e71ead7f9464acbc5f5690098110a3b96748ab58c68190dc937989dfc42603e', 'playlist loop contract'
     assert hashlib.sha256(image[0x110208:0x110308]).hexdigest() == 'b238312f68a5631595f03deaac1a09736dc399c658f5b0332e9e1f6b9704c8c8', 'playlist leaf contract'
-    return {'native_indexes': 48, 'always_native_indexes': [6, 7, 9, 24, 48], 'stateless': True}
+    result = {'native_indexes': 48, 'always_native_indexes': [6, 7, 9, 24, 48], 'stateless': True}
+    if 'ipod55g_playlist_scan' in symbols:
+        # r20: exact 298-word empty-cache scan. Its one position-dependent word
+        # is the conditional fallback branch, which must reach the r9 helper.
+        scan = symbols['ipod55g_playlist_scan']
+        assert TEXT <= scan and scan+SCAN_WORDS*4 <= symbols['__extension_end'] and scan % 4 == 0, 'playlist scan placement'
+        words = list(struct.unpack_from(f'<{SCAN_WORDS}I', image, scan))
+        fallback = words.pop(SCAN_WORDS-3)
+        assert hashlib.sha256(struct.pack(f'<{SCAN_WORDS-1}I', *words)).hexdigest() == SCAN_SHA, 'playlist scan contract'
+        at = scan+4*(SCAN_WORDS-3)
+        offset = fallback & 0xffffff
+        if offset & 0x800000: offset -= 0x1000000
+        assert fallback >> 24 == 0x1a and at+8+4*offset == start, 'playlist scan fallback'
+        result['empty_scan_words'] = 244
+    return result
+
+
+HOLD_SITE, HOLD_HOOK_WORDS = 0xd1b40, 10
+# r22 and r23 cast the vote once per track and keep the handled track's id in
+# one state word. r24 casts it on every check inside the lead and keeps none.
+HOLD_ONCE_WORDS, HOLD_ONCE_SHA = 88, '5f34dd022177e218e1f2b633e611583644ac84058032b84d1f2728c7fcb0bc3f'
+# Stateless forms by word count: (digest, the one revision that ships it).
+# r25 also casts no vote when the cache holds what a start reads, and always
+# casts it for an entry the start gate will not reuse.
+HOLD_FORMS = {76: ('85990d61e79dbbc9d3ad1a4bc4352e541dce0659ba5945bc8fb553a15a0506ad', 24)}
+HOLD_HOOK_SHA = '0eba613d91bc20943b648aac3e916ab0d3a428365f3ee0a9fc4dc52a25bc8726'
+# r25 is one block: the reuse-gate routine, the hold routine, the hold's hook
+# and the gate's hook, with every branch inside block-relative. Bytes:
+# (digest, offsets of the hold routine and the two hooks).
+HOLD_BLOCK = {1268: ('1fd11412712149af81aa6e519dd4c21c64f2d216d603f4df6059f224ce0b1f47', (168, 1224, 1264))}
+GATE_SITE, GATE_ORIGINAL = 0x87bd0, 0xeb00481f      # bl 0x99c54 in the start gate 0x87b94
+
+
+def audit_handover_hold(image, symbols):
+    """r22: independent pin of the disk-hold check, its call site and the native routines it calls."""
+    if 'ipod55g_handover_hold_hook' not in symbols:
+        assert word(image, HOLD_SITE) == 0xebfefd43, 'disk hold site'
+        assert word(image, GATE_SITE) == GATE_ORIGINAL, 'start gate site'
+        return None
+    start, hook = symbols['ipod55g_handover_hold'], symbols['ipod55g_handover_hold_hook']
+    end = symbols['__extension_end']
+    gated = 'ipod55g_reuse_gate_hook' in symbols
+    native = bytearray(image)
+    if gated:
+        block = symbols['ipod55g_reuse_gate']
+        placed = (start-block, hook-block, symbols['ipod55g_reuse_gate_hook']-block)
+        size = placed[2]+4
+        assert size in HOLD_BLOCK and HOLD_BLOCK[size][1] == placed, 'disk hold placement'
+        assert TEXT <= block and block+size <= end and block % 4 == 0, 'disk hold placement'
+        assert 'ipod55g_handover_held' not in symbols, 'disk hold state'
+        assert hashlib.sha256(image[block:block+size]).hexdigest() == HOLD_BLOCK[size][0], 'disk hold contract'
+        struct.pack_into('<I', native, GATE_SITE, GATE_ORIGINAL)     # its branch is checked with the others
+        return {'site': hex(HOLD_SITE), 'gate_site': hex(GATE_SITE), 'lead_ms': 3000, 'hold_ms': 5000,
+                'vote': 'every check in the lead', 'form_revision': 25,
+                'no_vote_when': 'entry reusable and complete or start cached',
+                'kept_head_reusable_while_start_cached': True, 'native_read_ahead_check_unchanged': True,
+                **hold_natives(native)}
+    assert word(image, GATE_SITE) == GATE_ORIGINAL, 'start gate site'
+    once = 'ipod55g_handover_held' in symbols
+    count = HOLD_ONCE_WORDS if once else (hook-start)//4      # a stateless routine ends where its hook begins
+    assert once or (count in HOLD_FORMS and hook == start+4*count), 'disk hold placement'
+    assert TEXT <= start and start+4*count <= end and start % 4 == 0, 'disk hold placement'
+    assert TEXT <= hook and hook+4*HOLD_HOOK_WORDS <= end and hook % 4 == 0, 'disk hold placement'
+    words = list(struct.unpack_from(f'<{count}I', image, start))
+    if once:
+        # Two words depend on the link: the routine's literal for its state
+        # word and the hook's call to the routine. Pin every other word by digest.
+        state = symbols['ipod55g_handover_held']
+        literal = words[82]; words[82] = 0
+        assert hashlib.sha256(struct.pack(f'<{count}I', *words)).hexdigest() == HOLD_ONCE_SHA, 'disk hold contract'
+        assert literal == state and TEXT <= state-0x10000000 and state-0x10000000+4 <= end and state % 4 == 0, 'disk hold state'
+        assert image[state-0x10000000:state-0x10000000+4] == bytes(4), 'disk hold state'
+    else:
+        # Position independent; only the hook's call depends on the link.
+        assert hashlib.sha256(struct.pack(f'<{count}I', *words)).hexdigest() == HOLD_FORMS[count][0], 'disk hold contract'
+    words = list(struct.unpack_from(f'<{HOLD_HOOK_WORDS}I', image, hook))
+    call = words[7]; words[7] = 0
+    assert hashlib.sha256(struct.pack(f'<{HOLD_HOOK_WORDS}I', *words)).hexdigest() == HOLD_HOOK_SHA, 'disk hold hook contract'
+    offset = call & 0xffffff
+    if offset & 0x800000: offset -= 0x1000000
+    assert call >> 24 == 0xeb and hook+28+8+4*offset == start, 'disk hold hook call'
+    revision = None if once else HOLD_FORMS[count][1]
+    return {'site': hex(HOLD_SITE), 'lead_ms': 3000, 'hold_ms': 5000, 'vote': 'once per track' if once else 'every check in the lead',
+            'form_revision': revision, 'no_vote_when': 'entry complete',
+            'native_read_ahead_check_unchanged': True, **hold_natives(native)}
+
+
+def hold_natives(image):
+    """The native routines the hold calls or relies on, with the gate's call as stock has it."""
+    for (first, last), digest in (((0x91054, 0x91164), '94f97e71232e8d3eddb82fd52e447978c18bafd03dc2e3a61dff527e42ee4159'),
+                                  ((0x99ca4, 0x99ce4), 'bfa5eb5d9eea97bc50a70c79ca6baf470c6dfb84499caee77a7a779a7e89b019'),
+                                  ((0x904d4, 0x90564), '1294f6a8ddccf88830276e46d36dcc7269c1f78097d57aa9ccad271b147b6448'),
+                                  ((0x94d80, 0x94e08), 'cffa7310623c01d1ca3e4203b7e8ccdd633812cda3e41f51c1f5aed443e453b6'),
+                                  ((0x94e6c, 0x94ee8), '2614e0ba326efcc6d74e627e9681604bc6ad0a3a14a5ccde55072086193e3a31'),
+                                  # The call that posts the vote and the task that receives it on queue 0x14.
+                                  ((0xa6770, 0xa67b0), '50c6319fa283200196e6f65784714adfb9191387d3eda2de0470173190848250'),
+                                  ((0x284b0c, 0x284e4c), '5bc35c1f77434b2513a26aef8b974b96b9079285d7395cbb0c0579ba26cb46ba'),
+                                  # r25's cached-start test: first-node and spanning-node lookups, nth node, containment.
+                                  ((0x99bc4, 0x99c54), 'e3352b7dbc2498f5b9cf89ee32425dc3b5abfd2af3e4f83c5e1c3203be3cdd4e'),
+                                  ((0x99c54, 0x99ca4), '2df5c200a64d1cdcb2ff7d113b4700ed8a6a894c9bd0c149b3660dc5571ea52f'),
+                                  ((0x904a8, 0x904d4), '81133a07da799673a4ff2d8778006f4c1fe6007aa328e982a7c3cd156818b802'),
+                                  # The start routine and its gate, which reuses a cached entry or loads it again.
+                                  ((0x87b94, 0x87c2c), 'a0997044889e83cfc27b01c4456b254de6d1b8aa1514b61e1de229c817428389'),
+                                  ((0x92750, 0x92838), 'e9e06622fa56cf9cbef8ddf0fe520216e51ae57f27e2a5f7665b3443b3c73224')):
+        assert hashlib.sha256(image[first:last]).hexdigest() == digest, f'disk hold native contract {first:#x}'
+    return {}
+
+
+# The two requests in native 0x1153d4, for the whole file and for a prefix, and the slide's range lookup.
+SKIP_WHOLE, SKIP_PREFIX, SKIP_WINDOW = (0x115438, 0xebff9c2f), (0x1154fc, 0xebff9bfe), (0xb08fc, 0xebffa4d4)
+# Code bytes: (digest, offsets of the window routine and the two hooks, the
+# one revision that ships it, the request it replaces). r23 walks the file
+# before it knows a block is free; r24 asks the pool first; both replace the
+# request for the whole file, for a following track only. r25 replaces the
+# prefix request, so a track about to play is covered too, reads an ID3v2
+# tag header and keeps an MP4 head as a detached view.
+SKIP_FORMS = {1472: ('f2b4119cdc50b6962de85d315e76f99c93986658917646e3565e799ef7249b97', (1140, 1444, 1468), 23, SKIP_WHOLE),
+              1468: ('f063f6017ff2a5d167b80dee90441d4787ae2e34d9de74544820e5fb65671f27', (1136, 1440, 1464), 24, SKIP_WHOLE),
+              1888: ('17262e96a938b0d16b719f4eebe7b46525409febe3525398430c0e99d1255bbb', (1372, 1868, 1884), 25, SKIP_PREFIX)}
+# r23 and r24 end in a one-word hook. r25's window hook is five words: it also
+# presets the slide's r8, which one stock path reads before setting.
+SKIP_WINDOW_HOOK_WORDS = {25: 5}
+
+
+def skip_sites(symbols):
+    """(site, original word, hook symbol) for the read-ahead form these symbols describe."""
+    code_bytes = symbols['ipod55g_read_ahead_window_hook']-symbols['ipod55g_read_ahead_request']+4
+    assert code_bytes in SKIP_FORMS, 'read-ahead skip placement'
+    return ((*SKIP_FORMS[code_bytes][3], 'ipod55g_read_ahead_request_hook'), (*SKIP_WINDOW, 'ipod55g_read_ahead_window_hook'))
+
+
+def audit_read_ahead_skip(image, symbols):
+    """r23: independent pin of the art-skipping read-ahead, its two call sites and the native cache routines."""
+    if 'ipod55g_read_ahead_request_hook' not in symbols:
+        for site, original in (SKIP_WHOLE, SKIP_PREFIX, SKIP_WINDOW):
+            assert word(image, site) == original, 'read-ahead skip site'
+        return None
+    sites = skip_sites(symbols)
+    for site, original in (SKIP_WHOLE, SKIP_PREFIX):            # the request this form does not replace is native
+        assert site == sites[0][0] or word(image, site) == original, 'read-ahead skip site'
+    start = symbols['ipod55g_read_ahead_request']
+    # One contiguous block: both routines and their literals, then both hooks.
+    # Native addresses are literals and every branch inside is block-relative.
+    placed = tuple(symbols[name]-start for name in ('ipod55g_read_ahead_window', 'ipod55g_read_ahead_request_hook',
+                                                    'ipod55g_read_ahead_window_hook'))
+    code_bytes = placed[2]+4
+    assert code_bytes in SKIP_FORMS and SKIP_FORMS[code_bytes][1] == placed, 'read-ahead skip placement'
+    pinned = placed[2]+4*SKIP_WINDOW_HOOK_WORDS.get(SKIP_FORMS[code_bytes][2], 1)
+    assert TEXT <= start and start+pinned <= symbols['__extension_end'] and start % 4 == 0, 'read-ahead skip placement'
+    assert hashlib.sha256(image[start:start+pinned]).hexdigest() == SKIP_FORMS[code_bytes][0], 'read-ahead skip contract'
+    native = bytearray(image)
+    for site, original, _ in sites: struct.pack_into('<I', native, site, original)
+    for (first, last), digest in (
+            ((0x1153d4, 0x11550c), 'c0fd9f4cd73fc43b83816cd8b2381743f459bfa8f78d8fa39ee8342eed0bb972'),
+            ((0xb08d4, 0xb0bd8), 'fabdff8135e4553e25a77a3656f728f46bdfdd93ec2da7501b57631eb8a6f872'),
+            ((0xfc4fc, 0xfc644), 'bdd6b40c81753117eb255cdfa3aeae9d380ee309d6bd8357f87a242424417c51'),
+            ((0x99c54, 0x99ca4), '2df5c200a64d1cdcb2ff7d113b4700ed8a6a894c9bd0c149b3660dc5571ea52f'),
+            ((0x95f50, 0x95f8c), 'a2323718d38afa602dcc8285eb39c363fb417acc11de20897a91566e6131c351'),
+            ((0x9c1ec, 0x9c224), '90936998d1d10dc65daad503751b635261cb3306206e06b7a4c55ff201aa71cf'),
+            ((0xa29cc, 0xa2a28), 'b0339cecf9c39c0f5c12acce9d38e6153a042619e9d9e7e08090ea94d8c3823c'),
+            ((0xa8d38, 0xa8dc4), 'af03a01701f92cfaf42a7f5298b46f3c74cad735a36bb7c487bd51c6a9f3e16b'),
+            ((0x904a8, 0x904d4), '81133a07da799673a4ff2d8778006f4c1fe6007aa328e982a7c3cd156818b802'),
+            ((0xa4400, 0xa458c), '876f56ed6cc6ad150b08ff84e93a173a01b6175de3f71dbbbcca5aa85c41a780'),
+            ((0x87cec, 0x87e84), '83f5ed8ba5ba351c5510d0b2a8c42750d084ce477a2d0c8bb5ffa169a7a04d55'),
+            ((0x112a5c, 0x112c9c), '7a11c1add2cbf7684a47b3d88190420433df207a3f0e6903de4e8f44d0b72d6a'),
+            ((0x9aae8, 0x9ac30), 'c4fbc6451d4a9940ce1641bea836e82f06e925c689224706fabb1fdcd628295e'),
+            ((0x2038b0, 0x203c40), '5e9c6ac00a4bfed27e4d83666b8a24e845c96430583905ecba602f21281664bc'),
+            ((0x99bc4, 0x99c54), 'e3352b7dbc2498f5b9cf89ee32425dc3b5abfd2af3e4f83c5e1c3203be3cdd4e'),
+            ((0xfd188, 0xfd294), 'cfd2cd9f6d7bfecbd11a16d2311bb8ac9e6c188a91bdebcac9375db4f6ff89fd'),
+            ((0x10a4c4, 0x10a514), '73c35c5c87fd1052408dfdc0acb2bf2cf066882ad663067bdc2a184cad54b8cc'),
+            ((0x10e904, 0x10e994), 'b1168b721ecc15d62d33852e02e62eda221b0b66a6d734a1ff74af0de231e34b'),
+            ((0x20371c, 0x20378c), '421b502ed7b1c660461f273d90cb4e2af24d2b1ed9e0650cfef6be47bd9eef68'),
+            ((0xa8c9c, 0xa8ce0), '578101a5e1b7c83f5921ef4090f6e7e0d1f4910ba5b1ae4a1751b1ceabd582ce'),
+            ((0x22a054, 0x22a144), 'd64dc78c1918dc231969ee125aca793e3a73b9fab60fa2220a8304650c8da9e8'),
+            ((0x2778f0, 0x278018), '6064739b3de9490489df060b6e2d66ce3c752882a34a3cf6e801f6c3107ce94e'),
+            ((0x1279a4, 0x128184), 'd48241dabde941e9c01fd9a54f88794c99de8a168bd57141e8f5b9f9e8acbb74'),
+            ((0xd0664, 0xd075c), '24452de49b18e0f5e00312a31d01363da27813b75503e5c4cd157b775835d843'),
+    ):
+        assert hashlib.sha256(native[first:last]).hexdigest() == digest, f'read-ahead skip native contract {first:#x}'
+    revision = SKIP_FORMS[code_bytes][2]
+    return {'sites': [hex(site) for site, _, _ in sites], 'code_bytes': code_bytes, 'form_revision': revision,
+            'pool_checked_before_the_file': revision >= 24, 'id3_tags': revision >= 25, 'mp4_head_kept': revision >= 25,
+            'track_about_to_play': revision >= 25, 'slide_r8_preset': revision >= 25, 'pinned_bytes': pinned,
+            'stock_request_for_other_files': True}
 
 
 def audit_script_globals(image, symbols):
@@ -127,7 +321,11 @@ def audit(stock, firmware, elf_path, symbols):
         expected[at] = value
     branches = (
         (0xd62f0, 'ipod55g_script_globals', 0xea),
-        (0x1137c4, 'ipod55g_playlist_invalidate', 0xea),
+        (0x1137c4, 'ipod55g_playlist_scan' if 'ipod55g_playlist_scan' in symbols
+         else 'ipod55g_playlist_invalidate', 0xea),
+        *(((HOLD_SITE, 'ipod55g_handover_hold_hook', 0xeb),) if 'ipod55g_handover_hold_hook' in symbols else ()),
+        *(((GATE_SITE, 'ipod55g_reuse_gate_hook', 0xeb),) if 'ipod55g_reuse_gate_hook' in symbols else ()),
+        *(tuple((site, name, 0xeb) for site, _, name in skip_sites(symbols)) if 'ipod55g_read_ahead_request_hook' in symbols else ()),
         (0xa22a8, 'pomo_boot_hook', 0xeb), (0x28557c, 'pomo_background_hook', 0xea),
         (0xb3764, 'pomo_set_clock', 0xea), (0xbb118, 'pomo_set_zone', 0xea),
         (0x190a4c, 'alarm_reset_main_menu', 0xea), (0xf3dc0, 'alarm_defaults', 0xea),
@@ -205,10 +403,13 @@ def audit(stock, firmware, elf_path, symbols):
     assert footer(stock.osos) == footer(image), 'VM global footer'
     resolver = audit_script_globals(image, symbols)
     playlist = audit_playlist_cache(image, symbols)
+    handover_hold = audit_handover_hold(image, symbols)
+    read_ahead = audit_read_ahead_skip(image, symbols)
     return {'original_words_allowed': len(expected), 'loaded_bytes': end,
             'native_heap_base_unchanged': word(image, 0xdf0) == 0x10800000,
             'stock_scripts_preserved': len(before)-3, 'new_scripts': len(after)-len(before),
             'script_global_resolver': resolver, 'playlist_cache_invalidation': playlist,
+            'disk_hold': handover_hold, 'read_ahead_skip': read_ahead,
             'clicker': {'modes': ['On', 'Off', 'Speaker', 'Headphones'],
                         'stored_flags': [3, 0, 1, 2], 'stock_audio_preserved': True},
             'album_disc_headings': discs, 'about_version': about}
@@ -231,12 +432,23 @@ def verify(candidate, stock_path):
     for name, digest in manifest['source_sha256'].items():
         assert hashlib.sha256((artifacts/'source'/name).read_bytes()).hexdigest() == digest, f'frozen source {name}'
     result = audit(stock, firmware, artifacts/'extension.elf', symbols)
-    about = audit_about_version(stock.osos, osos, required='enhanced_revision' in manifest)
+    declared = manifest.get('enhanced_revision')
+    about = audit_about_version(stock.osos, osos, required='enhanced_revision' in manifest,
+                                revision=declared if type(declared) is int else None)
     if about is not None:
         assert type(manifest.get('enhanced_revision')) is int and manifest['enhanced_revision'] == about['revision'], 'About revision manifest'
         assert manifest.get('about_version') == about['text'], 'About text manifest'
     else:
         assert 'about_version' not in manifest, 'About text without revision'
+    assert ('ipod55g_playlist_scan' in symbols) == (about is not None and about['revision'] >= 20), 'playlist scan revision'
+    assert ('ipod55g_handover_hold_hook' in symbols) == (about is not None and about['revision'] >= 22), 'disk hold revision'
+    assert ('ipod55g_read_ahead_request_hook' in symbols) == (about is not None and about['revision'] >= 23), 'read-ahead skip revision'
+    assert ('ipod55g_handover_held' in symbols) == (about is not None and about['revision'] in (22, 23)), 'disk hold vote revision'
+    assert ('ipod55g_reuse_gate_hook' in symbols) == (about is not None and about['revision'] >= 25), 'start gate revision'
+    hold = result.get('disk_hold')
+    assert hold is None or hold['form_revision'] in (None, about['revision']), 'disk hold form revision'
+    skip = result.get('read_ahead_skip')
+    assert skip is None or skip['form_revision'] == about['revision'], 'read-ahead skip form revision'
     result['about_version'] = about
     return result
 

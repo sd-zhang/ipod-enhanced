@@ -1,4 +1,4 @@
-"""Append native-style album disc separators to pinned 4G r36."""
+"""Append native-style album disc separators and r51 tuning to pinned 4G r36."""
 import argparse
 import hashlib
 import importlib.util
@@ -20,6 +20,13 @@ from pattern_build import MEMBER, read_archive, repack, word, branch
 ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT/'build/navigation-qol-complete/iPod_4.3.1.1-gapless-navigation-complete-r36.ipsw'
 BASE_SHA = 'dea731a0fd3e20180db8c375883cbe6338689bc4844080377b9ed5c096358a54'
+# r51: the 47,562-byte TCmd copy that r13 published here was orphaned when
+# later packages relocated the script resource. No directory entry, branch or
+# pointer refers to it; its exact bytes are pinned before any are replaced.
+TUNING_BASE, TUNING_REGION = 0x3609e8, 47562
+TUNING_REGION_SHA = '1683cc3cb51f6c1a6a508e6e43b8f0a71c9e600d8e8f77c999a218ac1e718906'
+TUNING_HOOKS = ((0x53478, 0x38e328, 'tuning_playlist_invalidate'),
+                (0x4a450, 0x38e140, 'tuning_index_accept'))
 HOOK_WORDS = {0x3cff4:0xeb015797,0x35caa0:0xebfffec5,0x4bca0:0xeb013f0e,0x4bd28:0xe5a49aac,
               0x74c0c:0xe1a00005,0x763c8:0xeb0082fd,0x9ca60:0xe594209c,
               0xbfe64:0xe28d1004,0x86700:0xea0be769}
@@ -55,6 +62,25 @@ def compile_code(directory, base):
     return code.data(),raw,symbols
 
 
+def compile_tuning(directory):
+    zig = Path(next(iter(importlib.util.find_spec('ziglang').submodule_search_locations)))/'zig'
+    obj, script, elf_path = (directory/name for name in ('tuning.o', 'tuning.ld', 'tuning.elf'))
+    subprocess.run(['clang','--target=armv4t-none-eabi','-mcpu=arm7tdmi','-marm',
+        '-c',str(ROOT/'navigation_qol/tuning.S'),'-o',str(obj)],check=True)
+    script.write_text(f'SECTIONS {{ .text {TUNING_BASE} : {{ *(.text*) *(.rodata*) . = ALIGN(4); }} '
+        '.bss (NOLOAD) : { *(.bss*) *(COMMON) } .data : { *(.data*) } '
+        '/DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment*) } }\n'
+        'ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, "no retained state")')
+    subprocess.run([str(zig),'ld.lld','-m','armelf','-T',str(script),'-e','tuning_playlist_invalidate',
+                    '-o',str(elf_path),str(obj)],check=True)
+    raw=elf_path.read_bytes(); elf=ELFFile(io.BytesIO(raw)); code=elf.get_section_by_name('.text')
+    if code['sh_addr']!=TUNING_BASE or not 0<code['sh_size']<=TUNING_REGION or code['sh_size']%4:
+        raise ValueError(f'unexpected tuning overlay layout: {code["sh_size"]} bytes')
+    symbols={s.name:s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()
+             if s['st_info']['type']=='STT_FUNC' and s['st_shndx']!='SHN_UNDEF'}
+    return code.data(),raw,symbols
+
+
 def build(output):
     sys.path.insert(0,str(ROOT/'gapless'))
     from verify_performance_package import validated_parent
@@ -69,6 +95,7 @@ def build(output):
     image = firmware[start:start+size]
     with TemporaryDirectory() as temporary:
         code,raw,symbols = compile_code(Path(temporary),len(image)-4)
+        tuning_code,tuning_raw,tuning_symbols = compile_tuning(Path(temporary))
     candidate = bytearray(image[:-4]+code+image[-4:])
     edits=[]
     def replace(at,before,after):
@@ -92,6 +119,14 @@ def build(output):
     replace(0x23024,0x7315c-0x22fd4,symbols['discs_model_property']-0x22fd4)
     replace(0xe8,len(image),len(candidate))
     for at in (0x2e8,0x4a8): replace(at,0x04000000+len(image)-4,0x04000000+len(candidate)-4)
+    region = image[TUNING_BASE:TUNING_BASE+TUNING_REGION]
+    if hashlib.sha256(region).hexdigest()!=TUNING_REGION_SHA: raise ValueError('orphaned script region pin')
+    candidate[TUNING_BASE:TUNING_BASE+len(tuning_code)] = tuning_code
+    tuning_edits=[]
+    for at,previous,target in TUNING_HOOKS:
+        if word(image,at)!=branch(at,previous,0xea): raise ValueError(f'unexpected source hook {at:#x}')
+        struct.pack_into('<I',candidate,at,branch(at,tuning_symbols[target],0xea))
+        tuning_edits.append(at)
     about = install_about_version(candidate)
     if len(candidate)>0x390000: raise ValueError('disc overlay overlaps RAM')
     carried={p.name:p.read_bytes() for pattern in
@@ -100,7 +135,10 @@ def build(output):
     carried.update({'disc_separators.elf':raw,
         'disc-separators-symbols.json':(json.dumps(symbols,indent=2)+'\n').encode(),
         'disc-separators-edits.json':(json.dumps(edits)+'\n').encode(),
-        'about-version.json':(json.dumps(about,indent=2)+'\n').encode()})
+        'about-version.json':(json.dumps(about,indent=2)+'\n').encode(),
+        'tuning.elf':tuning_raw,
+        'tuning-symbols.json':(json.dumps(tuning_symbols,indent=2)+'\n').encode(),
+        'tuning-edits.json':(json.dumps(tuning_edits)+'\n').encode()})
     stock=read_archive(ROOT/'iPod_4.3.1.1.ipsw')[1][MEMBER]
     members[MEMBER]=bytes(repack(stock,candidate))
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -118,6 +156,7 @@ def build(output):
         osos_sha256=hashlib.sha256(candidate).hexdigest(),osos_bytes=len(candidate),
         headroom=0x390000-len(candidate),disc_code_bytes=len(code),
         added_state_bytes=0,index_footer_bytes=1032,about_revision=REVISION,
+        tuning_base=TUNING_BASE,tuning_code_bytes=len(tuning_code),
         flashed=False),indent=2)+'\n')
     return digest
 

@@ -35,7 +35,8 @@ The layered 4G build and tests use these untracked inputs:
 - The r33 archive and its artifacts, required by the r34 cleanup builder.
 - The r34 archive and its artifacts, required by the r35 timer-recovery builder.
 - The r35 archive and its artifacts, required by the r36 performance builder.
-- The r36 archive and its artifacts, required by the r37–r50 disc-heading builder.
+- The r36 archive and its artifacts, required by the r37–r51 disc-heading builder.
+- The r50 archive, the pinned reference for the r51 tuning comparison.
 
 A fresh clone needs the local fixture bundle in addition to the stock IPSW.
 The local migration manifest records the original copies and their hashes;
@@ -75,9 +76,9 @@ keep both files intact. The patch contains a BSDIFF40 delta, not a complete
 firmware image, private installer, device backup or captured library.
 
 Use `<stock IPSW stem>-<revision>.ipepatch` for release filenames:
-`iPod_4.3.1.1-r50.ipepatch` requires `iPod_4.3.1.1.ipsw`,
-`iPod_10.3.1.1-r50.ipepatch` requires `iPod_10.3.1.1.ipsw`, and
-`iPod_25.1.3-r19.ipepatch` requires `iPod_25.1.3.ipsw`.
+`iPod_4.3.1.1-r51.ipepatch` requires `iPod_4.3.1.1.ipsw`,
+`iPod_10.3.1.1-r51.ipepatch` requires `iPod_10.3.1.1.ipsw`, and
+`iPod_25.1.3-r25.ipepatch` requires `iPod_25.1.3.ipsw`.
 
 The versioned manifest remains `ipod-enhanced-bsdiff-v1`. It records `format`,
 `model`, `revision` and the `Firmware-*` member name in `member`. Its
@@ -175,8 +176,8 @@ repository's public helper with its optional dependency in the existing venv:
 
 ```sh
 uv pip install --python .venv/bin/python -r release_tools/requirements.txt
-unzip path/to/iPod_4.3.1.1-r50.ipepatch -d build/local-patch
-.venv/bin/python release_tools/apply_patch.py iPod_4.3.1.1.ipsw --bundle build/local-patch --output build/local/ipod4g-r50.ipsw
+unzip path/to/iPod_4.3.1.1-r51.ipepatch -d build/local-patch
+.venv/bin/python release_tools/apply_patch.py iPod_4.3.1.1.ipsw --bundle build/local-patch --output build/local/ipod4g-r51.ipsw
 ```
 
 Create the output parent first and choose a new filename. The helper checks all
@@ -211,14 +212,14 @@ requires separate validation.
 The builder uses pinned bsdiff4 and verifies stock/release identities and exact
 reconstruction before publishing a `.ipepatch`. It does not rebuild firmware.
 For Rev A, it verifies that Apple's firmware member equals the regular 4G member,
-then places the pinned r50 member into Rev A's original ZIP layout and updater
+then places the pinned r51 member into Rev A's original ZIP layout and updater
 manifest. The resulting archive and patch have their own pinned hashes.
 Choose fresh files in an existing directory:
 
 ```sh
-.venv/bin/python -B release_tools/build_patch.py --target ipod4g --stock iPod_4.3.1.1.ipsw --firmware build/ipod4g-r50-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r50.ipsw --output build/local/iPod_4.3.1.1-r50.ipepatch
-.venv/bin/python -B release_tools/build_patch.py --target ipod4g-reva --stock build/reva-4g-patch-01/iPod_10.3.1.1.ipsw --firmware build/ipod4g-r50-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r50.ipsw --output build/local/iPod_10.3.1.1-r50.ipepatch
-.venv/bin/python -B release_tools/build_patch.py --target ipod55g --stock iPod_25.1.3.ipsw --firmware build/ipod55g-oemplus-r19-attempt-03/iPod_25.1.3-oemplus-r19.ipsw --output build/local/iPod_25.1.3-r19.ipepatch
+.venv/bin/python -B release_tools/build_patch.py --target ipod4g --stock iPod_4.3.1.1.ipsw --firmware build/ipod4g-r51-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r51.ipsw --output build/local/iPod_4.3.1.1-r51.ipepatch
+.venv/bin/python -B release_tools/build_patch.py --target ipod4g-reva --stock build/reva-4g-patch-01/iPod_10.3.1.1.ipsw --firmware build/ipod4g-r51-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r51.ipsw --output build/local/iPod_10.3.1.1-r51.ipepatch
+.venv/bin/python -B release_tools/build_patch.py --target ipod55g --stock iPod_25.1.3.ipsw --firmware build/ipod55g-oemplus-r25-attempt-10/iPod_25.1.3-oemplus-r25.ipsw --output build/local/iPod_25.1.3-r25.ipepatch
 ```
 
 Use `--with-tools` and a `.zip` output name for the legacy seven-file helper
@@ -248,9 +249,9 @@ these OEM+ releases, and our bundles are not iPodWizard or iPodFirm modules.
 Choose a fresh output path. Builders refuse to overwrite existing evidence.
 
 ```sh
-.venv/bin/python navigation_qol/disc_build.py --output build/local/ipod4g-r50.ipsw
-.venv/bin/python navigation_qol/verify_disc_package.py build/local/ipod4g-r50.ipsw --self-test
-.venv/bin/python clock_pomodoro/verify_release.py build/local/ipod4g-r50.ipsw
+.venv/bin/python navigation_qol/disc_build.py --output build/local/ipod4g-r51.ipsw
+.venv/bin/python navigation_qol/verify_disc_package.py build/local/ipod4g-r51.ipsw --self-test
+.venv/bin/python clock_pomodoro/verify_release.py build/local/ipod4g-r51.ipsw
 ```
 
 `verify_release.py` runs the native ARM, audio, UI and package tests and uses
@@ -276,6 +277,10 @@ Choose a fresh output path for each build. [Input hashes](#stock-inputs-and-mani
 Run the native ARM checks in a terminal with JIT allowed. Logs, build files
 and verification receipts go in the adjacent `.artifacts` directory.
 
+`build.py --diag` adds the 5.5G
+[handover diagnostics](../targets/ipod55g/README.md#handover-diagnostics).
+The result is not a release candidate and `verify_package.py` rejects it.
+
 ## Release evidence
 
 Working documentation may be updated after a release. Reproduce that release
@@ -289,7 +294,7 @@ working tree, so its Git HEAD alone cannot reproduce that import. Current
 releases depend on the retained snapshots and pinned inputs listed above;
 original import manifests describe the initial copy, not today's source tree.
 
-For r37–r50 and r33–r35, use `verification.json`, `source-rebuild.json` and
+For r37–r51 and r33–r35, use `verification.json`, `source-rebuild.json` and
 `independent-review.json` in the adjacent `.artifacts` directory. For r32, use
 `verification-final.json`. r36's successful receipt and frozen rebuild live at
 `build/ipod4g-stock-performance-01/r36-attempt-02.artifacts/`; its canonical
@@ -352,7 +357,7 @@ formatting and type checks apply to `release_tools/`. Vendored files retain thei
 pinned bytes. Bandit records all severities: medium/high and untriaged low findings
 block. Reviewed low subprocess findings are limited to local build/test/Git calls
 with argument lists, no shell, and a trusted developer PATH. Noncryptographic RNG
-is accepted only in the three named deterministic emulator fixtures. Native
+is accepted only in the four named deterministic emulator fixtures. Native
 assertions are allowed in explicit test/contract scopes; optimized Python is
 rejected so those checks remain active. Public patch parsers have no assertion
 or hardcoded-secret exemption.
@@ -406,8 +411,8 @@ The private tools are not distributed with the public repository. In the
 development checkout, both take the firmware archive as a positional argument:
 
 ```sh
-sudo .venv/bin/python gapless/flash_firmware.py build/ipod4g-r50-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r50.ipsw
-sudo .venv/bin/python targets/ipod55g/private/flash_firmware.py build/ipod55g-oemplus-r19-attempt-03/iPod_25.1.3-oemplus-r19.ipsw
+sudo .venv/bin/python gapless/flash_firmware.py build/ipod4g-r51-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r51.ipsw
+sudo .venv/bin/python targets/ipod55g/private/flash_firmware.py build/ipod55g-oemplus-r25-attempt-10/iPod_25.1.3-oemplus-r25.ipsw
 ```
 
 Choose only the command for the connected model. The 4G tool supports the
