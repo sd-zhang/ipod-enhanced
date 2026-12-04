@@ -12,7 +12,7 @@ and local validation. Broad positive feedback is not an exhaustive device test.
 | 5.5G | User confirms r19 works after flashing. r20, r22, r23 and r24 have not been flashed as releases; the diagnostic builds on r20 boot and play, and diagnostics d09 on r23 and d11 on r24 play the reported album without gaps. The user flashed the r25 release on 2026-12-04 and reports that it boots; playback and features on it are not yet reported. The user flashed r21 and reports the continuous-album gap unchanged; other behavior on r21 was not reported. Earlier overall feedback also reported gapless no longer problematic. Specific Clicker output, disc gestures and long-running timer checks were not separately reported. |
 
 The 4G Rev A stock IPSW contains the same uncompressed firmware member as the
-regular 4G package. A separate r50 patch preserves Rev A's updater manifest
+regular 4G package. A separate r51 patch preserves Rev A's updater manifest
 and passes local reconstruction checks. It has not been flashed on Rev A hardware.
 
 The user now reports an audible gap between tracks of one continuous-mix
