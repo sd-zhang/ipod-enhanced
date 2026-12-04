@@ -17,7 +17,7 @@ Apple IPSW to the patcher. Processing happens locally in your browser.
 
 | iPod model | Original Apple IPSW (Apple download) | Stock version in About | Patch | Hardware report |
 | --- | --- | --- | --- | --- |
-| Monochrome click-wheel 4G | [iPod_4.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw) | `3.1.1` | [iPod_4.3.1.1-r51.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_4.3.1.1-r51.ipepatch) | r51 flashed, not yet reported on; r50 reported working |
+| Monochrome click-wheel 4G | [iPod_4.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw) | `3.1.1` | [iPod_4.3.1.1-r51.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_4.3.1.1-r51.ipepatch) | Reported working after flashing |
 | Monochrome click-wheel 4G Rev A | [iPod_10.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2692.20060912.pODcW/iPod_10.3.1.1.ipsw) | `3.1.1` | [iPod_10.3.1.1-r51.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_10.3.1.1-r51.ipepatch) | Host verified; no Rev A flash report |
 | 5.5G (Late 2006) | [iPod_25.1.3.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2967.20080313.Cnvkg/iPod_25.1.3.ipsw) | `1.3` | [iPod_25.1.3-r25.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_25.1.3-r25.ipepatch) | r25 flashed and boots, playback not yet reported; r19 reported working |
 
@@ -28,10 +28,10 @@ downloads have been verified against the SHA-256 values required by our patches.
 here. The stock About screen shows `3.1.1` and `1.3`; the enhanced builds add
 `/ r51` and `/ r25` respectively.
 
-The regular 4G and 5.5G combinations were reported working on devices with the
-previous release, [r50 and r19](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19),
-which stays available. r51 and r25 have been flashed; r25 boots, and nothing
-further has been reported on either yet.
+4G r51 is reported working on the maintainer's device. 5.5G r25 has been
+flashed and boots; nothing further has been reported on it yet. The previous
+release, [r50 and r19](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19),
+was reported working on both and stays available.
 Rev A has matching stock firmware bytes and a host-verified r51 patch, but no
 separate device report. Other models
 (including the original 5G and 4G photo/color) and other firmware packages are
