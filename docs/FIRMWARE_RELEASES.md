@@ -9,14 +9,14 @@ full-device reliability, rendering or timing. The user reports 4G r50 and
 does not remove the gap it targeted; r21 is withdrawn.
 The user reports flashing 4G r51; playback and feature behavior on it have
 not been reported. The user flashed 5.5G r25 and reports that it boots.
-Patches for 4G r51 and 5.5G r25 are prepared as release `r51-r25`; r50 and
+Patches for 4G r51 and 5.5G r25 are published as release `r51-r25`; r50 and
 r19 remain published as `r50-r19`.
 
 | Target | Current candidate | About → Version | Local validation |
 | --- | --- | --- | --- |
-| Monochrome 4G, Apple 3.1.1 | r51, flashed, unobserved; patch prepared | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
+| Monochrome 4G, Apple 3.1.1 | r51, published; flashed, unobserved | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
 | Monochrome 4G, Apple 3.1.1 | r50, published | `3.1.1 / r50` | 74 suites, 450 counted tests; exact frozen rebuild. |
-| Late-2006 5.5G, Apple 1.3 | r25, flashed, boots; patch prepared | `1.3 / r25` | 301 release checks; exact frozen rebuild. |
+| Late-2006 5.5G, Apple 1.3 | r25, published; flashed, boots | `1.3 / r25` | 301 release checks; exact frozen rebuild. |
 | Late-2006 5.5G, Apple 1.3 | r24, flashed only as diagnostic d11 | `1.3 / r24` | 277 release checks; exact frozen rebuild; four clean changes of the reported album in the d11 log. |
 | Late-2006 5.5G, Apple 1.3 | r23, flashed only as diagnostic d09 | `1.3 / r23` | 269 release checks; exact frozen rebuild; six clean changes of the reported album in the d09 log. |
 | Late-2006 5.5G, Apple 1.3 | r22, not flashed | `1.3 / r22` | 251 release checks; exact frozen rebuild. |
@@ -577,9 +577,11 @@ each release archive through the public helper before it writes a bundle.
 They pass the 30 JavaScript core checks with the real-fixture and Rev A
 cases enabled and 18 page checks each in Brave and Playwright WebKit, where
 the unchanged page downloads the exact r51, Rev A r51 and r25 archives.
-Receipts are under `build/release-prep-02/`. These patches have not been
-published or downloaded back yet; the statements below about published
-bytes describe r50 and r19.
+Receipts are under `build/release-prep-02/`. They were published on
+2026-12-04, and fresh GitHub downloads of all three match `SHA256SUMS` and
+reconstruct the exact r51, Rev A r51 and r25 archives with the Python helper
+(`build/release-prep-02/live-verification-01/`). The statements below about
+the earlier published bytes describe r50 and r19.
 The published patches reconstruct the exact archive through the public Python helper, native
 `bspatch` plus independent ZIP reconstruction, and both tested browser engines.
 Checksums verify consistency; an unsigned patch does not authenticate its author.
