@@ -89,6 +89,7 @@ class AlertPackage(unittest.TestCase):
         cls.has_timer = (cls.artifacts / 'timer_recovery.elf').exists()
         cls.has_performance = (cls.artifacts / 'stock_performance.elf').exists()
         cls.has_disc = (cls.artifacts / 'disc_separators.elf').exists()
+        cls.has_tuning = (cls.artifacts / 'tuning.elf').exists()
         if cls.has_wheel:
             assert cls.has_lcd, 'wheel overlay requires validated r32 LCD layer'
         if cls.has_lcd:
@@ -180,7 +181,8 @@ class AlertPackage(unittest.TestCase):
                          ({'wheel_recovery'} if self.has_wheel else set()) |
                          ({'timer_recovery'} if self.has_timer else set()) |
                          ({'stock_performance'} if self.has_performance else set()) |
-                         ({'disc_separators'} if self.has_disc else set()))
+                         ({'disc_separators'} if self.has_disc else set()) |
+                         ({'tuning'} if self.has_tuning else set()))
         ranges = []
         for name in (*CARRIED, 'alarm_light', *(('alac',) if self.has_alac else ()),
                      *(('alarm_pattern',) if self.has_pattern else ()),
@@ -188,7 +190,8 @@ class AlertPackage(unittest.TestCase):
                      *(('wheel_recovery',) if self.has_wheel else ()),
                      *(('timer_recovery',) if self.has_timer else ()),
                      *(('stock_performance',) if self.has_performance else ()),
-                     *(('disc_separators',) if self.has_disc else ())):
+                     *(('disc_separators',) if self.has_disc else ()),
+                     *(('tuning',) if self.has_tuning else ())):
             path = self.artifacts / (name + '.elf')
             raw = path.read_bytes()
             elf = ELFFile(io.BytesIO(raw))
