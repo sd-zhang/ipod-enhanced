@@ -6,7 +6,7 @@ No resource, updater identity, persistent state or image extent changes.
 """
 import struct
 
-REVISION = 50
+REVISION = 51
 APPLE_VERSION = '3.1.1'
 DISPLAY_VERSION = f'{APPLE_VERSION} / r{REVISION}'
 ENTRY, END = 0x7669c, 0x766e8

@@ -81,6 +81,8 @@ def verify(candidate, alac_library=None, alac_outgoing=None, alac_incoming=None)
             checks += [('song-scroll', 'navigation_qol/verify_song_scroll.py', [candidate])]
     if (art / 'about-version.json').exists():
         checks += [('about-version', 'navigation_qol/verify_about_version.py', [candidate])]
+    if (art / 'tuning.elf').exists():
+        checks += [('tuning', 'navigation_qol/verify_tuning.py', [candidate])]
     if (art / 'alac.elf').exists():
         native_args = ['--candidate', candidate]
         output_args = ['--candidate', candidate]

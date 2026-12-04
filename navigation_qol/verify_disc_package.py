@@ -1,5 +1,7 @@
 """Independently check the disc-separator layer and complete r36 preservation.
 
+r51 additionally pins two tuning shortcuts in an orphaned script copy.
+
 The reviewed overlay owns no static RAM. Its 1,032-byte footer belongs to the
 existing Songs index allocation and is covered by native lifetime tests.
 """
@@ -222,16 +224,73 @@ def profile(size, actual_digest):
 
 
 def about_contract(image, metadata):
-    """Independent r50 display contract; builder metadata is not trusted."""
+    """Independent r50/r51 display contract; builder metadata is not trusted."""
     edits = (*range(0x766a4, 0x766c4, 4), 0x766cc)
-    assert metadata == dict(revision=50, apple_version='3.1.1',
-        display_version='3.1.1 / r50', edits=list(edits),
+    revision = metadata.get('revision') if isinstance(metadata, dict) else None
+    assert revision in (50, 51), 'About metadata'
+    display = f'3.1.1 / r{revision}'
+    assert metadata == dict(revision=revision, apple_version='3.1.1',
+        display_version=display, edits=list(edits),
         added_code_bytes=0, added_state_bytes=0), 'About metadata'
     assert image[0x766a4:0x766c4] == (
         bytes.fromhex('0040a0e100008fe2040000ea')
-        + b'3.1.1 / r50\0' + bytes(8)), 'About display bytes'
+        + display.encode('ascii') + bytes(9)), 'About display bytes'
     assert word(image, 0x766cc) == 0xe1a00000, 'About display bytes'
-    return edits
+    return edits, revision
+
+
+# r51: two stateless ARM shortcuts placed in the script copy that r13 published
+# at this address. Later packages relocated TCmd, so no r36 directory entry,
+# branch or pointer reaches these bytes. The queue shortcut falls back to the
+# routine its hook used before (0x38e328). The index shortcut falls back to
+# the r32 helper at 0x35ca48, so r33's Albums routine at 0x38e140 is bypassed.
+TUNING_BASE, TUNING_REGION, TUNING_SIZE = 0x3609e8, 47562, 904
+TUNING_REGION_SHA = '1683cc3cb51f6c1a6a508e6e43b8f0a71c9e600d8e8f77c999a218ac1e718906'
+TUNING_SHA = '1a1ed66ab51fdae7fef92032a4aa99a6b769dc70fe804b7b5ab7228149863ed9'
+TUNING_OFFSETS = {'tuning_playlist_invalidate': 0, 'tuning_index_accept': 788}
+TUNING_HOOKS = ((0x53478, 0x38e328, 'tuning_playlist_invalidate'),
+                (0x4a450, 0x38e140, 'tuning_index_accept'))
+TUNING_ARTIFACTS = {'tuning.elf', 'tuning-symbols.json', 'tuning-edits.json'}
+
+
+def live_resources(image):
+    """Every table and payload the packaged resource directory can reach."""
+    root = 0x1a507c
+    base = root+word(image, root+4)
+    for index in range(word(image, root+8)):
+        header = root+12+16*index
+        count, table = word(image, header+4), root+word(image, header+12)
+        yield table, table+12*count
+        for entry in range(count):
+            _, offset, size = struct.unpack_from('<3I', image, table+12*entry)
+            yield base+offset, base+offset+size
+
+
+def tuning_contract(before, after, new_art):
+    """Independent r51 tuning contract; returns the two re-pointed hooks."""
+    region = before[TUNING_BASE:TUNING_BASE+TUNING_REGION]
+    assert hashlib.sha256(region).hexdigest() == TUNING_REGION_SHA, 'tuning region pin'
+    for image in (before, after):
+        for start, end in live_resources(image):
+            assert end <= TUNING_BASE or start >= TUNING_BASE+TUNING_REGION, 'tuning region resource'
+    elf = ELFFile(io.BytesIO(new_art['tuning.elf']))
+    code = elf.get_section_by_name('.text')
+    assert elf['e_machine'] == 'EM_ARM' and elf.elfclass == 32 and elf.little_endian, 'tuning ARM ELF'
+    assert (code['sh_addr'], code['sh_size'], code['sh_flags']) == (TUNING_BASE, TUNING_SIZE, 6), 'tuning code layout'
+    assert code.data() == after[TUNING_BASE:TUNING_BASE+TUNING_SIZE], 'tuning ELF/image correspondence'
+    assert hashlib.sha256(code.data()).hexdigest() == TUNING_SHA, 'reviewed tuning ARM contract'
+    assert {s.name for s in elf.iter_sections() if s['sh_flags']&2 and s['sh_size']} == {'.text'}, 'tuning static RAM/section'
+    assert not any(s['sh_size'] for s in elf.iter_sections() if s['sh_type'] in ('SHT_REL', 'SHT_RELA')), 'tuning relocations'
+    symbols = {s.name:s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()
+               if s['st_info']['type'] in ('STT_FUNC', 'STT_OBJECT') and s['st_shndx'] != 'SHN_UNDEF'}
+    assert symbols == {name:TUNING_BASE+offset for name, offset in TUNING_OFFSETS.items()}, 'tuning symbol layout'
+    assert elf['e_entry'] == TUNING_BASE, 'tuning ELF entry'
+    assert json.loads(new_art['tuning-symbols.json']) == symbols, 'tuning symbol metadata'
+    assert json.loads(new_art['tuning-edits.json']) == [at for at, *_ in TUNING_HOOKS], 'tuning edit metadata'
+    for at, previous, name in TUNING_HOOKS:
+        assert branch_target(before, at, 0xea) == previous, ('tuning source hook', hex(at))
+        assert branch_target(after, at, 0xea) == symbols[name], ('tuning branch hook', hex(at))
+    return {at for at, *_ in TUNING_HOOKS}
 
 
 def validated_parent(candidate):
@@ -255,12 +314,16 @@ def validated_parent(candidate):
     old_art = artifacts(BASE.with_suffix('.artifacts'))
     art = candidate.with_suffix('.artifacts')
     about = art/'about-version.json'
-    about_edits = about_contract(after, json.loads(about.read_text())) if about.exists() else ()
+    about_edits, revision = (about_contract(after, json.loads(about.read_text()))
+                             if about.exists() else ((), None))
     if about_edits:
         assert (size, digest) == (6976, PROFILES[6976][0]), 'About release profile'
     new_art = artifacts(art)
+    tuned = bool(TUNING_ARTIFACTS&set(new_art))
+    assert tuned == (revision == 51), 'tuning release profile'
     assert set(new_art) == set(old_art)|{'disc_separators.elf', 'disc-separators-symbols.json',
-                                       'disc-separators-edits.json'}, 'artifact set'
+        'disc-separators-edits.json'}|(TUNING_ARTIFACTS if tuned else set()), 'artifact set'
+    tuning_edits = tuning_contract(before, after, new_art) if tuned else set()
     for name, raw in old_art.items(): assert new_art[name] == raw, ('carried artifact changed', name)
     assert (art/'diagnostics-cleanup.json').read_bytes() == (BASE.with_suffix('.artifacts')/'diagnostics-cleanup.json').read_bytes(), 'cleanup metadata'
     elf = ELFFile(io.BytesIO(new_art['disc_separators.elf']))
@@ -291,7 +354,9 @@ def validated_parent(candidate):
     assert word(after, 0xe8) == len(after), 'image length'
     for at in (0x2e8, 0x4a8): assert word(after, at) == 0x04000000+len(after)-4, 'image end'
     restored = bytearray(after[:base])
-    for at in allowed|set(about_edits): restored[at:at+4] = before[at:at+4]
+    for at in allowed|set(about_edits)|tuning_edits: restored[at:at+4] = before[at:at+4]
+    if tuned:
+        restored[TUNING_BASE:TUNING_BASE+TUNING_SIZE] = before[TUNING_BASE:TUNING_BASE+TUNING_SIZE]
     # This includes every resource/script, state initializer, framebuffer and
     # retained playback/VM/queue instruction outside the reviewed profile hooks.
     assert restored == before[:-4], 'unrelated image bytes'
@@ -299,7 +364,8 @@ def validated_parent(candidate):
         sha256=hashlib.sha256(candidate.read_bytes()).hexdigest(), osos_sha256=hashlib.sha256(after).hexdigest(),
         osos_bytes=len(after), headroom=0x390000-len(after), disc_code_bytes=size,
         added_state_bytes=0, index_footer_bytes=INDEX_FOOTER_BYTES, flashed=False)
-    if about_edits: expected_build['about_revision'] = 50
+    if about_edits: expected_build['about_revision'] = revision
+    if tuned: expected_build.update(tuning_base=TUNING_BASE, tuning_code_bytes=TUNING_SIZE)
     assert json.loads((art/'build.json').read_text()) == expected_build, 'build metadata'
     return BASE
 
@@ -336,6 +402,26 @@ class CorruptionChecks(unittest.TestCase):
                     if name == 'edit metadata': (target/'disc-separators-edits.json').write_text('[]')
                     if name == 'about metadata': (target/'about-version.json').write_text('{}')
                     if name == 'about missing metadata': (target/'about-version.json').unlink()
+                    if name == 'matching tuning ELF':
+                        tuning = bytearray((target/'tuning.elf').read_bytes())
+                        section = ELFFile(io.BytesIO(bytes(tuning))).get_section_by_name('.text')
+                        tuning[section['sh_offset']+at-section['sh_addr']] ^= 1
+                        (target/'tuning.elf').write_bytes(tuning)
+                    if name.startswith('tuning live resource'):
+                        # Re-point one directory entry (payload) or one whole
+                        # table into the reused script copy.
+                        root = 0x1a507c
+                        header = root+12+16*3                      # Str directory header
+                        table = root+word(image, header+12)
+                        if name.endswith('payload'):
+                            base = root+word(image, root+4)
+                            struct.pack_into('<I', image, table+4, TUNING_BASE+4096-base)
+                        else:
+                            struct.pack_into('<I', image, header+12, TUNING_BASE+8192-root)
+                    if name == 'tuning symbol metadata': (target/'tuning-symbols.json').write_text('{}')
+                    if name == 'tuning edit metadata': (target/'tuning-edits.json').write_text('[]')
+                    if name == 'tuning missing artifacts':
+                        for item in TUNING_ARTIFACTS: (target/item).unlink()
                     if name == 'added static RAM':
                         changed = bytearray(raw); elf = ELFFile(io.BytesIO(raw))
                         field = elf['e_shoff']+next(i for i,s in enumerate(elf.iter_sections()) if s.name == '.symtab')*elf['e_shentsize']+8
@@ -358,6 +444,7 @@ class CorruptionChecks(unittest.TestCase):
                     if name == 'build static state': build['added_state_bytes'] = 4
                     if name == 'build footer size': build['index_footer_bytes'] = 1036
                     if name == 'about build revision': build['about_revision'] = 49
+                    if name == 'tuning build size': build['tuning_code_bytes'] = TUNING_SIZE+4
                     (target/'build.json').write_text(json.dumps(build))
                     with self.assertRaisesRegex(AssertionError, failure): validated_parent(path)
 
@@ -394,9 +481,35 @@ class CorruptionChecks(unittest.TestCase):
         if (self.candidate.with_suffix('.artifacts')/'about-version.json').exists():
             cases += [(f'About word {at:x}', at, 'About display bytes')
                       for at in (*range(0x766a4, 0x766c4, 4), 0x766cc)]
-            cases += [('about missing metadata', None, 'unrelated image bytes'),
+            # Without its revision an r51 package no longer matches its profile.
+            tuned = (self.candidate.with_suffix('.artifacts')/'tuning.elf').exists()
+            cases += [('about missing metadata', None,
+                       'tuning release profile' if tuned else 'unrelated image bytes'),
                       ('about build revision', None, 'build metadata'),
                       ('About native converter', 0x766d0, 'unrelated image bytes')]
+        self.check_corruptions(cases)
+
+    def test_rejects_tuning_code_hooks_region_and_metadata_corruption(self):
+        if not (self.candidate.with_suffix('.artifacts')/'tuning.elf').exists():
+            self.skipTest('candidate predates r51 tuning')
+        cases = [(f'tuning hook {at:x}', at, 'tuning branch hook') for at, *_ in TUNING_HOOKS]
+        cases += [('tuning code', TUNING_BASE, 'tuning ELF/image correspondence'),
+                  ('tuning literal', TUNING_BASE+TUNING_SIZE-1, 'tuning ELF/image correspondence'),
+                  ('matching tuning ELF', TUNING_BASE+8, 'reviewed tuning ARM contract'),
+                  ('matching tuning ELF', TUNING_BASE+TUNING_OFFSETS['tuning_index_accept']+4,
+                   'reviewed tuning ARM contract'),
+                  ('tuning region tail', TUNING_BASE+TUNING_SIZE, 'unrelated image bytes'),
+                  ('tuning live resource payload', None, 'tuning region resource'),
+                  ('tuning live resource table', None, 'tuning region resource'),
+                  ('tuning region end', TUNING_BASE+TUNING_REGION-1, 'unrelated image bytes'),
+                  ('queue fallback routine', 0x38e328, 'unrelated image bytes'),
+                  ('index fallback helper', 0x35ca48, 'unrelated image bytes'),
+                  ('index fallback cache write', 0x35ca64, 'unrelated image bytes'),
+                  ('bypassed Albums routine', 0x38e140, 'unrelated image bytes'),
+                  ('tuning symbol metadata', None, 'tuning symbol metadata'),
+                  ('tuning edit metadata', None, 'tuning edit metadata'),
+                  ('tuning missing artifacts', None, 'tuning release profile'),
+                  ('tuning build size', None, 'build metadata')]
         self.check_corruptions(cases)
 
 

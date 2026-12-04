@@ -427,6 +427,32 @@ Tests cover every owned slot, adjacent guards, sparse/full caches, callbacks
 that mutate later slots, reversed/filtered copying, allocation failure,
 notifications, callee-saved registers and return values.
 
+r51 places an empty-cache check in front of that routine
+([tuning.S](tuning.S)). Queue construction invalidates once per inserted song,
+and in the queue-copy fixture every owned slot is empty on each call. The check
+reads all 156 owned words: indexes 1 through 38 of the four arrays and the four
+special slots. When none is set it returns zero. That is the r36 routine's
+result in the same state, where its five unconditional native calls release
+and store nothing. Any nonzero word enters the r36 routine unchanged
+from its beginning, retaining ascending reads, release order, callbacks that
+populate later slots and the final native return value. Index-zero words are
+skipped, as native `0x53d7c` rejects index zero.
+
+| Native instruction fixture | r50 | r51 |
+| --- | ---: | ---: |
+| Empty-cache invalidation | 567 | 197 |
+| Queue copy, 128 songs | 116,630 | 69,270 |
+| Queue copy, 2,048 songs | 1,865,750 | 1,107,990 |
+| Fully populated cache invalidation | 2,444 | 2,638 |
+
+Queue copying executes about 41% fewer instructions. A populated cache pays
+the 194-instruction scan before the unchanged cleanup, about 8% in the fully
+populated case. [verify_tuning.py](verify_tuning.py) compares results, release
+order, queue memory, notifications and allocations with pinned r50 for each
+owned word, sparse and full caches, mutating callbacks and filtered, reversed
+and failing copies. Whether a device's queue caches are empty during a real
+copy has not been observed on hardware; a populated cache keeps r50 behavior.
+
 ### Script-global lookup
 
 The native resolver at `0x94a9c` scans the enhanced global table before finding
@@ -449,6 +475,16 @@ The performance overlay adds 404 code bytes and no static RAM. The builder
 and strict validator are `performance_build.py` and
 `verify_performance_package.py`; the latter verifies the exact ARM text,
 hooks, resource profile and complete pinned-parent preservation.
+
+The r51 shortcuts add 904 code bytes, no static RAM and no image growth. They
+occupy `0x3609e8`, the start of a 47,562-byte copy of the script resource that
+r13 published there. Later packages moved `TCmd`, and no r36 directory entry,
+branch or pointer reaches the copy. The builder pins that region's SHA-256
+and both source hook words. [verify_disc_package.py](verify_disc_package.py)
+independently pins the region, rejects any live resource table or payload
+inside it, and pins the exact 904-byte ARM text and both re-pointed hooks.
+The queue check falls back to the r36 routine; the index check falls back to
+the r32 helper.
 
 Evidence: `build/ipod4g-stock-performance-01/queue-profile.json`,
 `vm/verification.json`, `vm/green-lookup-cost.json`, and
@@ -517,6 +553,22 @@ Every cached query takes 25 instructions with no name reads or allocations.
 [verify_album_index.py](verify_album_index.py) checks hints, case folding, empty
 names, duplicates, other selectors and cached queries. Profiles are under
 `build/wheel-delivery-r33-investigation/`.
+
+r51 extends the shortcut in [tuning.S](tuning.S) to the other four selectors
+the native builder sends through this hook: Artists, Genres, Composers and
+playlist-entry names (selector 5, the stock Podcasts list). Artists and Composers give their own host
+initials at track `+0xfc` and `+0xfe` the same priority; Genres and entry
+names have none. The builder copies each name to its own buffer at `sp+0x16`
+before the hook, and the first UTF-16 unit is read from there as two bytes.
+Other names run the r32 complete helper directly; the 88-byte r33 Albums
+routine stays in the image but is no longer reached. For 128 unique ASCII
+names, instructions fall from 68,216 to 56,440 for Artists, 66,304 to 55,552
+for Genres, 67,206 to 56,070 for Composers and 70,532 to 59,780 for entry
+names, about 15–17%. Albums moves from 55,300 to 55,428. Names that need the
+complete helper add 3 to 25 instructions per row.
+[verify_tuning.py](verify_tuning.py) compares rows, groups, hook entries, name
+reads, allocations and locks with pinned r50 for all five selectors, and host
+initials stored for the same and for other selectors.
 
 The combined recovery/index overlay occupies 212 bytes, with no added RAM,
 timer or setting. [verify_wheel_package.py](verify_wheel_package.py) pins its
@@ -722,6 +774,54 @@ in existing order. Release hides the popup without changing the selected song.
 Stock native ARM probes and static menu-route evidence are under
 `build/ipod4g-song-quick-scroll-01/`. They establish the reference behavior,
 not physical-device timing.
+
+#### Stock Podcasts and Audiobooks
+
+The stock 4G classifies these without the iTunesDB media-type field. Importer
+`0xb6748` reads the first `0xf4` bytes of each `mhit` and never uses `+0xd0`.
+It copies three flag bytes into track `+0xa6`: `mhit+0xa7` (podcast) to bit 0,
+`+0xa5` (skip when shuffling) to bit 1 and `+0xa6` (remember position) to
+bit 2. Main Menu resource `0x2512` binds the items to scripts: Songs 2073,
+Albums 2089, Artists 2105, Genres 2112, Composers 2082, Podcasts 2096 and
+Audiobooks 2066.
+
+| List | Library selector | How tracks are chosen |
+|---|---|---|
+| Songs | `0xe3`, `0xfb(4)`, then `0x100` (`0xe2d40`) | Songs index through `0x7190c`. |
+| Podcasts | `0xec` (`0xc64cc`), then `0x102` (`0xe2120`) | `0xc6804` takes the first playlist whose byte `+0xe5` has bit 7 set and stores it at query `+0x58`. `0x71850` then runs index builder `0x4a1d0` with mask 0, which selects selector 5: names come from each playlist entry's string ID at `+0x28`, and the index is published at query `+0xaa4`. |
+| Audiobooks | `0x101` (`0xe04e8`) | `0x71600` calls `0x49744`, which walks the master playlist into an internal list at query `+0x54`. A track qualifies when its file name under `iPod_Control\Music\` (track `+0xb0`) ends in `.aa` or `.m4b`, letters in either case (`0x91c20`), its podcast bit is clear and `0xacd10` returns zero. |
+
+Queue copy `0x48878` applies the same tests in two cases only. While query
+byte `+0xab4` is 1 it leaves out `.aa`/`.m4b` files and tracks with the skip
+bit; Shuffle Songs script 1941 sets that byte through selector `0x135` before
+building its queue and clears it through `0x136` afterwards. When the source
+is the list at query `+0x50` it leaves out tracks with the podcast bit; that
+list is created by `0x4a920` under the name `Music Quiz` for a requested
+number of tracks. Its rule holds the bounds 60,000 and 600,000; the field
+they apply to was not traced, though one to ten minutes of track length
+would fit. `0xacd10` asks the track's
+`tdat` object to load the full record and returns zero on success; a failed
+load skips the tests.
+
+Browse lists apply none of them. Songs builder `0x4bc64` accepts every entry
+that predicate `0x4e028` accepts, and so does index builder `0x4a1d0`. The
+predicate compares four optional name filters at query `+0x70`, `+0x270`,
+`+0x470` and `+0x670`, plus a fifth at `+0x870` in Podcasts mode (`+0xab5`).
+It reads no track flag and no file name. Running the stock builders natively
+on one ordinary track, a podcast-flagged track, `.m4b` and `.AA` files, a
+skip-flagged track and a podcast-flagged `.M4B` file gives:
+
+| Stock routine | Tracks kept |
+|---|---|
+| Songs, Artists, Albums, Genres, Composers | all six |
+| Audiobooks builder | the `.m4b` and `.AA` files without the podcast bit |
+| Queue copy, ordinary play | all six |
+| Queue copy, Shuffle Songs | the ordinary and podcast-flagged tracks |
+| Queue copy from the Music Quiz list | all but the two podcast-flagged tracks |
+
+The fixture supplies storage, the record load and the OS volume reference.
+Which flags a host writes for a given file is a property of the database, not
+of this code, and no device library was inspected.
 
 ### Main Songs title jumps
 

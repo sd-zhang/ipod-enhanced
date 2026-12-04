@@ -48,6 +48,8 @@ def main():
         from test_pomodoro_home import PomodoroHome
         from test_script_globals import ScriptGlobals
         from test_playlist_cache_native import PlaylistCache
+        from test_handover_hold_native import HandoverHold, PowerTask
+        from test_read_ahead_skip_native import ReadAheadSkip, NativeMp3Start
         from test_disc_native import DiscSeparatorsNative
         from test_disc_render_native import DiscRenderNative
         from test_disc_fast_scroll_native import DiscFastScrollNative
@@ -60,9 +62,13 @@ def main():
         for base in (ActionsNative, ActionsQueryNative, AlarmSettings, PomodoroRuntime, PomodoroUI, PomodoroHome,
                      ScriptGlobals, PlaylistCache, DiscSeparatorsNative, DiscRenderNative,
                      DiscFastScrollNative, DiscPopupNative, QuickScrollNative,
-                     ClickerNative, ClickerAudioNative, *about_test_cases(package)):
+                     ClickerNative, ClickerAudioNative, *about_test_cases(package),
+                     *((HandoverHold, PowerTask) if 'ipod55g_handover_hold_hook' in symbols else ()),
+                     *((ReadAheadSkip, NativeMp3Start) if 'ipod55g_read_ahead_request_hook' in symbols else ())):
             def setup(cls):
                 cls.image, cls.stock, cls.symbols = image, stock, symbols
+                if package['about_version'] is not None:
+                    cls.revision = package['about_version']['revision']
                 updates, cls.scripts = actions.changes(stock)
                 cls.scripts.update(pomodoro_home.script_updates(stock))
                 groups = resources(image)
@@ -93,8 +99,10 @@ def main():
         from test_layout import ExtensionTests
         from test_scripts import ScriptMergeTests
         from test_package import PackageAudit
+        from test_diag_native import DiagNative
         tooling = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(case)
-                                     for case in (StockPackageTests, ExtensionTests, ScriptMergeTests, PackageAudit, AboutManifest))
+                                     for case in (StockPackageTests, ExtensionTests, ScriptMergeTests, PackageAudit, AboutManifest,
+                                                  DiagNative))
         with (artifacts/'package-tooling.txt').open('x') as log:
             result = unittest.TextTestRunner(stream=log, verbosity=2).run(tooling)
         results.append({'suite': 'package-layout-script-tooling', 'tests': result.testsRun,

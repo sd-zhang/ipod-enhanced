@@ -158,6 +158,105 @@ class PackageAudit(unittest.TestCase):
             with self.subTest(address=hex(at)), self.assertRaisesRegex(AssertionError, reason):
                 self.audit(self.mutate_osos(at))
 
+    def test_disk_hold_site_code_and_native_contracts_are_pinned(self):
+        import verify_package
+        start, hook = self.symbols['ipod55g_handover_hold'], self.symbols['ipod55g_handover_hold_hook']
+        self.assertNotIn('ipod55g_handover_held', self.symbols)     # r24 and r25 keep no state
+        gate, gate_hook = self.symbols['ipod55g_reuse_gate'], self.symbols['ipod55g_reuse_gate_hook']
+        for site in (0xd1b40, 0x87bd0):
+            with self.assertRaisesRegex(AssertionError, f'branch {site:#x}'):
+                self.audit(self.mutate_osos(site))
+        with self.assertRaisesRegex(AssertionError, 'ELF bytes'):
+            self.audit(self.mutate_osos(start + 4))
+        image = bytearray(self.firmware[0x5000:0x5000+word(self.firmware, 0x4210)])
+        self.assertEqual(verify_package.audit_handover_hold(image, self.symbols),
+                         {'site': '0xd1b40', 'gate_site': '0x87bd0', 'lead_ms': 3000, 'hold_ms': 5000,
+                          'vote': 'every check in the lead', 'form_revision': 25,
+                          'no_vote_when': 'entry reusable and complete or start cached',
+                          'kept_head_reusable_while_start_cached': True, 'native_read_ahead_check_unchanged': True})
+        self.assertEqual((start - gate, hook - gate, gate_hook - gate), (168, 1224, 1264))
+        for at, reason in ((gate, 'disk hold contract'), (start, 'disk hold contract'), (hook - 1, 'disk hold contract'),
+                           (0x99c00, 'native contract 0x99bc4'), (0x99c54, 'native contract 0x99c54'),
+                           (0x904a8, 'native contract 0x904a8'), (0x87bc4, 'native contract 0x87b94'),
+                           (0x87c24, 'native contract 0x87b94'), (0x92788, 'native contract 0x92750'),
+                           (hook, 'disk hold contract'), (hook + 36, 'disk hold contract'),
+                           (hook + 28, 'disk hold contract'), (gate_hook, 'disk hold contract'),
+                           (0x91054, 'native contract 0x91054'), (0x99ce0, 'native contract 0x99ca4'),
+                           (0x90560, 'native contract 0x904d4'), (0x94e04, 'native contract 0x94d80'),
+                           (0x94e6c, 'native contract 0x94e6c'), (0xa67ac, 'native contract 0xa6770'),
+                           (0x284b0c, 'native contract 0x284b0c'), (0x284c7c, 'native contract 0x284b0c'),
+                           (0x284e48, 'native contract 0x284b0c')):
+            changed = bytearray(image); changed[at] ^= 1
+            with self.subTest(address=hex(at)), self.assertRaisesRegex(AssertionError, reason):
+                verify_package.audit_handover_hold(changed, self.symbols)
+        for name in ('ipod55g_reuse_gate', 'ipod55g_handover_hold', 'ipod55g_handover_hold_hook', 'ipod55g_reuse_gate_hook'):
+            for target in (self.symbols[name] + 2, len(image)):
+                with self.assertRaisesRegex(AssertionError, 'disk hold placement'):
+                    verify_package.audit_handover_hold(image, {**self.symbols, name: target})
+        # An image without the routine must keep the native call.
+        without = {k: v for k, v in self.symbols.items() if k != 'ipod55g_handover_hold_hook'}
+        with self.assertRaisesRegex(AssertionError, 'disk hold site'):
+            verify_package.audit_handover_hold(image, without)
+
+    def test_read_ahead_skip_sites_code_and_native_contracts_are_pinned(self):
+        import verify_package
+        start = self.symbols['ipod55g_read_ahead_request']
+        for site in (0x1154fc, 0xb08fc):
+            with self.assertRaisesRegex(AssertionError, f'branch {site:#x}'):
+                self.audit(self.mutate_osos(site))
+        with self.assertRaisesRegex(AssertionError, 'ELF bytes'):
+            self.audit(self.mutate_osos(start + 4))
+        image = bytearray(self.firmware[0x5000:0x5000+word(self.firmware, 0x4210)])
+        info = verify_package.audit_read_ahead_skip(image, self.symbols)
+        self.assertEqual((info['code_bytes'], info['form_revision'], info['pool_checked_before_the_file'], info['id3_tags'],
+                          info['mp4_head_kept'], info['track_about_to_play'], info['sites']),
+                         (1888, 25, True, True, True, True, ['0x1154fc', '0xb08fc']))
+        self.assertEqual((info['slide_r8_preset'], info['pinned_bytes']), (True, 1904))
+        for at, reason in ((start, 'read-ahead skip contract'), (start + 1372, 'read-ahead skip contract'),
+                           (start + 1868, 'read-ahead skip contract'), (start + 1884, 'read-ahead skip contract'),
+                           (start + 1903, 'read-ahead skip contract'),
+                           (0x115438, 'read-ahead skip site'), (0x87cec, 'native contract 0x87cec'),
+                           (0x112c30, 'native contract 0x112a5c'), (0x9abe4, 'native contract 0x9aae8'),
+                           (0x2038b0, 'native contract 0x2038b0'), (0x99c00, 'native contract 0x99bc4'),
+                           (0xfd290, 'native contract 0xfd188'), (0x10a4c4, 'native contract 0x10a4c4'),
+                           (0x10e904, 'native contract 0x10e904'), (0x203774, 'native contract 0x20371c'),
+                           (0xa8cc8, 'native contract 0xa8c9c'), (0x22a054, 'native contract 0x22a054'),
+                           (0x277a60, 'native contract 0x2778f0'), (0x127f04, 'native contract 0x1279a4'),
+                           (0xd06cc, 'native contract 0xd0664'),
+                           (0x1153d4, 'native contract 0x1153d4'), (0xb0bd4, 'native contract 0xb08d4'),
+                           (0xfc640, 'native contract 0xfc4fc'), (0x99c54, 'native contract 0x99c54'),
+                           (0x95f50, 'native contract 0x95f50'), (0x9c1ec, 'native contract 0x9c1ec'),
+                           (0xa29cc, 'native contract 0xa29cc'), (0xa8d38, 'native contract 0xa8d38'),
+                           (0x904a8, 'native contract 0x904a8'), (0xa4500, 'native contract 0xa4400')):
+            changed = bytearray(image); changed[at] ^= 1
+            with self.subTest(address=hex(at)), self.assertRaisesRegex(AssertionError, reason):
+                verify_package.audit_read_ahead_skip(changed, self.symbols)
+        for name in ('ipod55g_read_ahead_request', 'ipod55g_read_ahead_window', 'ipod55g_read_ahead_window_hook'):
+            with self.assertRaisesRegex(AssertionError, 'read-ahead skip placement'):
+                verify_package.audit_read_ahead_skip(image, {**self.symbols, name: self.symbols[name] + 4})
+        without = {k: v for k, v in self.symbols.items() if k != 'ipod55g_read_ahead_request_hook'}
+        with self.assertRaisesRegex(AssertionError, 'read-ahead skip site'):
+            verify_package.audit_read_ahead_skip(image, without)
+
+    def test_playlist_scan_bytes_fallback_and_placement_are_pinned(self):
+        import struct
+        import verify_package
+        scan = self.symbols['ipod55g_playlist_scan']
+        with self.assertRaisesRegex(AssertionError, 'ELF bytes'):
+            self.audit(self.mutate_osos(scan+8))
+        image = bytearray(self.firmware[0x5000:0x5000+word(self.firmware, 0x4210)])
+        self.assertEqual(verify_package.audit_playlist_cache(image, self.symbols)['empty_scan_words'], 244)
+        # A rebuilt scan with matching ELF bytes must still meet the reviewed contract.
+        for at, reason in ((scan, 'playlist scan contract'), (scan+4*150, 'playlist scan contract'),
+                           (scan+4*(verify_package.SCAN_WORDS-1), 'playlist scan contract'),
+                           (scan+4*(verify_package.SCAN_WORDS-3), 'playlist scan fallback')):
+            changed = bytearray(image); changed[at] ^= 1
+            with self.subTest(address=hex(at)), self.assertRaisesRegex(AssertionError, reason):
+                verify_package.audit_playlist_cache(changed, self.symbols)
+        moved = dict(self.symbols, ipod55g_playlist_scan=scan+2)
+        with self.assertRaisesRegex(AssertionError, 'playlist scan placement'):
+            verify_package.audit_playlist_cache(image, moved)
+
     def test_changed_stock_script_in_relocated_resource_is_rejected(self):
         image = self.firmware[0x5000:0x5000+word(self.firmware, 0x4210)]
         at, length = resources(image)['TCmd'][0x2380]

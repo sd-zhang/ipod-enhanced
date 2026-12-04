@@ -4,7 +4,7 @@ import struct
 
 from image import resources
 
-REVISION = 19
+REVISION = 25
 VERSION_TEXT = f'1.3 / r{REVISION}'
 VIEW, STRING = 0x5fdc, 0x7141
 

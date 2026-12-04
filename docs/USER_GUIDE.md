@@ -8,9 +8,13 @@ your model and original Apple IPSW to the appropriate patch.
 ## Identifying the installed revision
 
 Open **Settings → About**. The Version value keeps Apple's version and adds the
-Enhanced revision: `3.1.1 / r50` on 4G or `1.3 / r19` on 5.5G for the current
-candidates. Earlier builds show only Apple's version. This changes the displayed
-label, not the firmware's updater identity.
+Enhanced revision: `3.1.1 / r50` on 4G or `1.3 / r19` on 5.5G for the
+published builds. The 4G r51 candidate shows `3.1.1 / r51`; the 5.5G r20,
+r22, r23, r24 and r25 candidates show `1.3 / r20`, `1.3 / r22`, `1.3 / r23`,
+`1.3 / r24` and `1.3 / r25`, the withdrawn r21 `1.3 / r21` and the diagnostic
+builds `1.3 / d01` to `1.3 / d18`. Earlier builds show only
+Apple's version. This changes the displayed label, not the firmware's updater
+identity.
 
 ## Browsing and playback
 
