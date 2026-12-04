@@ -8,7 +8,7 @@ and local validation. Broad positive feedback is not an exhaustive device test.
 
 | Target | Latest evidence |
 | --- | --- |
-| 4G | User confirms r50 works after flashing. It retains the host sort-title fix, shared top reveal and final-disc corrections. This is overall hardware acceptance, not a per-feature test record. r44/r45 remain withdrawn after the r45 boot loop. User reports flashing r51 on 2026-12-02; playback and features on it are not yet reported. |
+| 4G | User confirms r50 works after flashing. It retains the host sort-title fix, shared top reveal and final-disc corrections. This is overall hardware acceptance, not a per-feature test record. r44/r45 remain withdrawn after the r45 boot loop. The user flashed r51 on 2026-12-02 and reports on 2026-12-04 that it is good: the same kind of overall acceptance, with no per-feature record. |
 | 5.5G | User confirms r19 works after flashing. r20, r22, r23 and r24 have not been flashed as releases; the diagnostic builds on r20 boot and play, and diagnostics d09 on r23 and d11 on r24 play the reported album without gaps. The user flashed the r25 release on 2026-12-04 and reports that it boots; playback and features on it are not yet reported. The user flashed r21 and reports the continuous-album gap unchanged; other behavior on r21 was not reported. Earlier overall feedback also reported gapless no longer problematic. Specific Clicker output, disc gestures and long-running timer checks were not separately reported. |
 
 The 4G Rev A stock IPSW contains the same uncompressed firmware member as the
@@ -105,9 +105,10 @@ exhaustive feature checklist were not reported.
 
 r51 keeps r50's features and changes two native paths: queue construction
 skips cache cleanup when every owned cache slot is empty, and Artists, Genres,
-Composers and playlist-entry names reuse the Albums initial shortcut. It passes local validation
-and the user reports flashing it. No playback or feature behavior on r51 has
-been reported, so every hardware observation on this page still describes r50.
+Composers and playlist-entry names reuse the Albums initial shortcut. It passes local validation,
+and the user flashed it and reports that it is good. That is an overall
+report: the specific observations on this page were made on r50 or earlier,
+and the two tuned paths were not reported on separately.
 
 5.5G r20 keeps r19's features and changes one native path: queue construction
 skips cache cleanup when every owned cache slot is empty. It passes local
