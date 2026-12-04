@@ -7,14 +7,14 @@ full-device reliability, rendering or timing. The user reports 4G r50 and
 5.5G r19 work after flashing; this is not an exhaustive hardware checklist.
 5.5G r20 has local validation only. The user flashed r21 and reports that it
 does not remove the gap it targeted; r21 is withdrawn.
-The user reports flashing 4G r51; playback and feature behavior on it have
-not been reported. The user flashed 5.5G r25 and reports that it boots.
+The user flashed 4G r51 and reports that it is good, again as an overall
+report. The user flashed 5.5G r25 and reports that it boots.
 Patches for 4G r51 and 5.5G r25 are published as release `r51-r25`; r50 and
 r19 remain published as `r50-r19`.
 
 | Target | Current candidate | About → Version | Local validation |
 | --- | --- | --- | --- |
-| Monochrome 4G, Apple 3.1.1 | r51, published; flashed, unobserved | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
+| Monochrome 4G, Apple 3.1.1 | r51, published; reported working | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
 | Monochrome 4G, Apple 3.1.1 | r50, published | `3.1.1 / r50` | 74 suites, 450 counted tests; exact frozen rebuild. |
 | Late-2006 5.5G, Apple 1.3 | r25, published; flashed, boots | `1.3 / r25` | 301 release checks; exact frozen rebuild. |
 | Late-2006 5.5G, Apple 1.3 | r24, flashed only as diagnostic d11 | `1.3 / r24` | 277 release checks; exact frozen rebuild; four clean changes of the reported album in the d11 log. |
@@ -44,8 +44,8 @@ SHA-256 076d2dbddaaa930bc2c0b13f654a5322e251626efbb3710b3e6e9c1101a04d26
 OSOS SHA-256 d07829c545c7efb1b0d238aadb51d4a0f3b0f70727ae18e9f2b9c14e9d83ac6a
 ```
 
-The user reports flashing r51 on 2026-12-02, with no playback or feature
-observation yet. It keeps every r50 feature and changes two native paths. Queue construction returns early from cache cleanup when all 156 owned
+The user flashed r51 on 2026-12-02 and reports on 2026-12-04 that it is
+good, with no per-feature observation. It keeps every r50 feature and changes two native paths. Queue construction returns early from cache cleanup when all 156 owned
 cache words are empty, and Artists, Genres, Composers and playlist-entry
 names reuse the Albums shortcut for host initials and ASCII letters. In the
 native fixtures a 2,048-song queue copy falls from 1,865,750 to 1,107,990
