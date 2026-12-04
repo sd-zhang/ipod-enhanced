@@ -69,6 +69,14 @@ class AboutVersion(unittest.TestCase):
         with TemporaryDirectory(dir=EVIDENCE) as directory:
             cls.image, cls.symbols, _ = compose(load_stock(Path('iPod_25.1.3.ipsw')), Path(directory))
 
+    def shown(self):
+        # verify_release.py sets `revision` from the audited package; a build
+        # made here always carries this tree's own revision.
+        from about_version import REVISION
+        return getattr(self, 'revision', REVISION)
+
+    def text(self): return f'1.3 / r{self.shown()}'
+
     def test_build_contains_revision_in_the_native_version_value(self):
         at, size = resources(self.image)['View'][0x5fdc]
         rows = records(self.image[at:at+size])
@@ -76,12 +84,12 @@ class AboutVersion(unittest.TestCase):
         self.assertEqual((word(value, 12), word(value, 16), struct.unpack_from('<H', value, 84)[0]),
                          (0, 0xffffffff, 0x7141))
         at, size = resources(self.image)['Str '][0x7141]
-        self.assertEqual(self.image[at:at+size], b'1.3 / r19\0')
+        self.assertEqual(self.image[at:at+size], self.text().encode('ascii')+b'\0')
 
     def test_independent_package_audit_accepts_exact_display_contract(self):
         self.assertTrue(hasattr(verify_package, 'audit_about_version'), 'missing independent About audit')
         result = verify_package.audit_about_version(self.stock, self.image, required=True)
-        self.assertEqual(result, {'revision': 19, 'text': '1.3 / r19', 'native_view': '0x5fdc',
+        self.assertEqual(result, {'revision': self.shown(), 'text': self.text(), 'native_view': '0x5fdc',
                                   'stock_version_getter_preserved': True})
 
     def test_native_factory_resolves_revision_with_stock_layout_and_font(self):
@@ -90,11 +98,11 @@ class AboutVersion(unittest.TestCase):
             _, children = machine.tree()
             self.assertEqual(len(children), 21)
             value, label = children[11:13]
-            self.assertEqual(machine.string(machine.read(value+0xc4)), '1.3 / r19')
+            self.assertEqual(machine.string(machine.read(value+0xc4)), self.text())
             self.assertEqual(machine.string(machine.read(label+0xc4)), 'Version')
             self.assertEqual(struct.unpack('<4i', machine.cpu.mem_read(value+0x58, 16)), (144, 249, 168, 313))
             self.assertEqual(struct.unpack('<4i', machine.cpu.mem_read(label+0x58, 16)), (144, 6, 168, 248))
-            self.assertEqual(machine.font.getlength('1.3 / r19'), 64)
+            self.assertEqual(machine.font.getlength(self.text()), 64)
             self.assertLess(6+machine.font.getlength('Version'), 249)
         self.assertEqual(machine.debug, [])
 
@@ -128,7 +136,7 @@ class AboutVersion(unittest.TestCase):
         for offset in (at+1072, at+1076, at+1144, at+1060+44, at+4+12*96+84, text+8, 0x9ee94):
             image = bytearray(self.image); image[offset] ^= 1
             with self.subTest(offset=hex(offset)), self.assertRaisesRegex(AssertionError, 'About'):
-                verify_package.audit_about_version(self.stock, image, required=True)
+                verify_package.audit_about_version(self.stock, image, required=True, revision=self.shown())
 
     def test_legacy_images_are_optional_and_required_revision_rejects_missing_patch(self):
         self.assertIsNone(verify_package.audit_about_version(self.stock, self.stock))
@@ -160,6 +168,76 @@ class AboutManifest(unittest.TestCase):
         current = verify_package.verify(self.candidate, Path('iPod_25.1.3.ipsw'))
         self.assertEqual(about_test_cases(legacy), ())
         self.assertEqual([case.__name__ for case in about_test_cases(current)], ['AboutVersion'])
+
+    def test_scan_shipped_under_an_older_revision_label_is_rejected(self):
+        # A complete, self-consistent package that carries the r20 queue scan
+        # but displays and declares r19 must fail the scan/revision binding.
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=19, VERSION_TEXT='1.3 / r19'):
+                manifest = build(Path('iPod_25.1.3.ipsw'), candidate)
+            self.assertEqual((manifest['enhanced_revision'], manifest['about_version']), (19, '1.3 / r19'))
+            with self.assertRaisesRegex(AssertionError, 'playlist scan revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_disk_hold_shipped_under_the_r20_label_is_rejected(self):
+        # r20 is a valid label and carries the queue scan, but not the r22 disk hold.
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=20, VERSION_TEXT='1.3 / r20'):
+                manifest = build(Path('iPod_25.1.3.ipsw'), candidate)
+            self.assertEqual((manifest['enhanced_revision'], manifest['about_version']), (20, '1.3 / r20'))
+            with self.assertRaisesRegex(AssertionError, 'disk hold revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_read_ahead_skip_shipped_under_the_r22_label_is_rejected(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=22, VERSION_TEXT='1.3 / r22'):
+                manifest = build(Path('iPod_25.1.3.ipsw'), candidate)
+            self.assertEqual((manifest['enhanced_revision'], manifest['about_version']), (22, '1.3 / r22'))
+            with self.assertRaisesRegex(AssertionError, 'read-ahead skip revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_every_check_disk_hold_shipped_under_the_r23_label_is_rejected(self):
+        # r23 is a valid label, but its hold votes once per track and keeps a state word.
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=23, VERSION_TEXT='1.3 / r23'):
+                manifest = build(Path('iPod_25.1.3.ipsw'), candidate)
+            self.assertEqual((manifest['enhanced_revision'], manifest['about_version']), (23, '1.3 / r23'))
+            with self.assertRaisesRegex(AssertionError, 'disk hold vote revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_r25_hold_and_read_ahead_shipped_under_the_r24_label_are_rejected(self):
+        # r24 is a valid label for a stateless hold, but not for the reuse gate, the cached-start test or the ID3 read-ahead.
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=24, VERSION_TEXT='1.3 / r24'):
+                manifest = build(Path('iPod_25.1.3.ipsw'), candidate)
+            self.assertEqual((manifest['enhanced_revision'], manifest['about_version']), (24, '1.3 / r24'))
+            with self.assertRaisesRegex(AssertionError, 'start gate revision|(disk hold|read-ahead skip) form revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_withdrawn_r21_label_is_not_accepted(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'r21-label.ipsw'
+            with patch.multiple(about_version, REVISION=21, VERSION_TEXT='1.3 / r21'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'About revision string contract'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
 
     def test_wrong_or_missing_manifest_revision_is_rejected(self):
         path = self.candidate.with_suffix('.artifacts')/'build.json'

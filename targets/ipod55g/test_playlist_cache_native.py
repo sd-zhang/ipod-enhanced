@@ -55,6 +55,88 @@ class PlaylistCache(unittest.TestCase):
         m.cpu.hook_del(hook)
         return value, count[0]
 
+    def helper_only(self):
+        """r9-r19 behavior: the native entry reaches the helper directly."""
+        from pomodoro_patch import branch
+        data = bytearray(self.image)
+        struct.pack_into('<I', data, 0x1137c4,
+                         branch(0x1137c4, self.symbols['ipod55g_playlist_invalidate']))
+        return bytes(data)
+
+    def require_scan(self):
+        if 'ipod55g_playlist_scan' not in self.symbols:
+            self.skipTest('package predates the r20 empty-cache scan')
+
+    def test_empty_scan_returns_zero_without_native_calls_or_writes(self):
+        self.require_scan()
+        # Index zero of each array and neighbouring fields are not owned.
+        guards = {offset: 0xabad0000+offset for offset in (0, 8, 0x170, *BASES, 0x558, 0x5fc)}
+        for values in ({}, guards):
+            with self.subTest(guards=bool(values)):
+                m = self.machine(self.image, values)
+                before = bytes(m.cpu.mem_read(QUEUE, 0x600))
+                leaf = []
+                handle = m.cpu.hook_add(UC_HOOK_CODE, lambda *args: leaf.append(args[1]),
+                                        begin=0x110208, end=0x110208)
+                registers = [getattr(arm, f'UC_ARM_REG_R{i}') for i in range(4, 12)]
+                seeds = [0xabba0000+i for i in range(8)]
+                def seed(cpu, pc, size, context):
+                    for register, value in zip(registers, seeds): cpu.reg_write(register, value)
+                entry = m.cpu.hook_add(UC_HOOK_CODE, seed, begin=0x1137c4, end=0x1137c4)
+                value, count = self.execute(m)
+                m.cpu.hook_del(handle); m.cpu.hook_del(entry)
+                self.assertEqual((value, m.destroyed, leaf), (0, [], []))
+                self.assertEqual(bytes(m.cpu.mem_read(QUEUE, 0x600)), before)
+                self.assertEqual([m.cpu.reg_read(r) for r in registers], seeds)
+                self.assertLessEqual(count, 305)
+                reference = self.machine(self.helper_only(), values)
+                old_value, old_count = self.execute(reference)
+                self.assertEqual((old_value, reference.destroyed), (value, m.destroyed))
+                self.assertEqual(bytes(reference.cpu.mem_read(QUEUE, 0x600)), before)
+                self.assertLess(count, old_count*0.45, (old_count, count))
+
+    def test_every_owned_word_reaches_the_helper_with_identical_effects(self):
+        self.require_scan()
+        guards = {offset: 0xabad0000+offset for offset in (0, 8, 0x170, *BASES, 0x558, 0x5fc)}
+        slots = [base+4*index for index in range(1, 49) for base in BASES]+list(SPECIAL.values())
+        self.assertEqual(len(slots), 244)
+        helper = self.helper_only()
+        for offset in slots:
+            for value in (0x13000000+offset, 1, 0x80000000):
+                with self.subTest(offset=hex(offset), value=hex(value)):
+                    old = self.machine(helper, {**guards, offset: value})
+                    new = self.machine(self.image, {**guards, offset: value})
+                    (a, old_count), (b, new_count) = self.execute(old), self.execute(new)
+                    self.assertEqual((a, old.destroyed), (b, new.destroyed))
+                    self.assertEqual(new.destroyed, [(value, 4)])
+                    self.assertEqual(bytes(old.cpu.mem_read(QUEUE, 0x600)),
+                                     bytes(new.cpu.mem_read(QUEUE, 0x600)))
+                    self.assertLessEqual(new_count-old_count, 300)
+
+    def test_full_and_mutating_cleanup_match_the_helper_within_the_scan_cost(self):
+        self.require_scan()
+        slots = [base+4*index for index in range(1, 49) for base in BASES]+list(SPECIAL.values())
+        helper = self.helper_only()
+        full = {at: 0x13000000+at for at in slots}
+        old, new = self.machine(helper, full), self.machine(self.image, full)
+        (a, old_count), (b, new_count) = self.execute(old), self.execute(new)
+        self.assertEqual((a, old.destroyed), (b, new.destroyed))
+        self.assertEqual(len(new.destroyed), 244)
+        self.assertLessEqual(new_count, old_count*1.10)
+        first, second, later, special, earlier = range(0x13000000, 0x13000014, 4)
+        def mutate(m, value):
+            if value == first:
+                m.write(QUEUE+0x238+3*4, second)
+                m.write(QUEUE+0x174+5*4, later)
+                m.write(QUEUE+0x490, special)
+                m.write(QUEUE+0x174+1*4, earlier)
+        old = self.machine(helper, {0x174+3*4: first}, mutate)
+        new = self.machine(self.image, {0x174+3*4: first}, mutate)
+        self.assertEqual(self.execute(old)[0], self.execute(new)[0])
+        self.assertEqual(new.destroyed, old.destroyed)
+        self.assertEqual(new.destroyed, [(first, 4), (second, 4), (later, 4), (special, 4)])
+        self.assertEqual(new.read(QUEUE+0x174+1*4), earlier)
+
     def test_empty_playlist_skips_redundant_native_cleanup_work(self):
         counts = []
         for image in (self.original(), self.image):
@@ -215,10 +297,13 @@ class PlaylistCache(unittest.TestCase):
             image[at] ^= 1
             with self.subTest(address=hex(at)), self.assertRaises(ValueError):
                 playlist_cache.apply(image, self.symbols)
-        for target in (0, 0x7358c1, len(self.image)):
-            symbols = {**self.symbols, 'ipod55g_playlist_invalidate': target}
-            with self.subTest(target=hex(target)), self.assertRaises(ValueError):
-                playlist_cache.apply(bytearray(self.original()), symbols)
+        for name, size in (('ipod55g_playlist_invalidate', 644), ('ipod55g_playlist_scan', 1192)):
+            if name not in self.symbols: continue
+            # Below the extension, misaligned, past the image, and one word short.
+            for target in (0, 0x7358c1, len(self.image), len(self.image)-size+4):
+                symbols = {**self.symbols, name: target}
+                with self.subTest(symbol=name, target=hex(target)), self.assertRaises(ValueError):
+                    playlist_cache.apply(bytearray(self.original()), symbols)
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)
