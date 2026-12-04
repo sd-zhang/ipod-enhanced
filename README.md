@@ -8,7 +8,7 @@ The project now also has a separate **5.5G** target, built on Apple's 1.3
 firmware. Both keep the native Apple interface and controls.
 
 [Open the browser patcher](https://sd-zhang.github.io/ipod-enhanced/) ·
-[Download patches](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19)
+[Download patches](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r51-r25)
 
 Download the patch for your model, then supply it and your own matching stock
 Apple IPSW to the patcher. Processing happens locally in your browser.
@@ -17,19 +17,22 @@ Apple IPSW to the patcher. Processing happens locally in your browser.
 
 | iPod model | Original Apple IPSW (Apple download) | Stock version in About | Patch | Hardware report |
 | --- | --- | --- | --- | --- |
-| Monochrome click-wheel 4G | [iPod_4.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw) | `3.1.1` | [iPod_4.3.1.1-r50.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r50-r19/iPod_4.3.1.1-r50.ipepatch) | Reported working after flashing |
-| Monochrome click-wheel 4G Rev A | [iPod_10.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2692.20060912.pODcW/iPod_10.3.1.1.ipsw) | `3.1.1` | [iPod_10.3.1.1-r50.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r50-r19/iPod_10.3.1.1-r50.ipepatch) | Host verified; no Rev A flash report |
-| 5.5G (Late 2006) | [iPod_25.1.3.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2967.20080313.Cnvkg/iPod_25.1.3.ipsw) | `1.3` | [iPod_25.1.3-r19.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r50-r19/iPod_25.1.3-r19.ipepatch) | Reported working after flashing |
+| Monochrome click-wheel 4G | [iPod_4.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2691.20060912.ipDcw/iPod_4.3.1.1.ipsw) | `3.1.1` | [iPod_4.3.1.1-r51.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_4.3.1.1-r51.ipepatch) | r51 flashed, not yet reported on; r50 reported working |
+| Monochrome click-wheel 4G Rev A | [iPod_10.3.1.1.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2692.20060912.pODcW/iPod_10.3.1.1.ipsw) | `3.1.1` | [iPod_10.3.1.1-r51.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_10.3.1.1-r51.ipepatch) | Host verified; no Rev A flash report |
+| 5.5G (Late 2006) | [iPod_25.1.3.ipsw](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2967.20080313.Cnvkg/iPod_25.1.3.ipsw) | `1.3` | [iPod_25.1.3-r25.ipepatch](https://github.com/sd-zhang/ipod-enhanced/releases/download/r51-r25/iPod_25.1.3-r25.ipepatch) | r25 flashed and boots, playback not yet reported; r19 reported working |
 
 The filename links download the original IPSWs directly from Apple. All three
 downloads have been verified against the SHA-256 values required by our patches.
 
 `4.3.1.1`, `10.3.1.1` and `25.1.3` are the full Apple firmware package identifiers used
 here. The stock About screen shows `3.1.1` and `1.3`; the enhanced builds add
-`/ r50` and `/ r19` respectively.
+`/ r51` and `/ r25` respectively.
 
-The regular 4G and 5.5G combinations have been reported working on devices.
-Rev A has matching stock firmware bytes and a host-verified r50 patch, but no
+The regular 4G and 5.5G combinations were reported working on devices with the
+previous release, [r50 and r19](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19),
+which stays available. r51 and r25 have been flashed; r25 boots, and nothing
+further has been reported on either yet.
+Rev A has matching stock firmware bytes and a host-verified r51 patch, but no
 separate device report. Other models
 (including the original 5G and 4G photo/color) and other firmware packages are
 unverified. Each patch requires the exact stock IPSW content: the patcher checks

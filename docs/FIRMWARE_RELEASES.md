@@ -8,13 +8,15 @@ full-device reliability, rendering or timing. The user reports 4G r50 and
 5.5G r20 has local validation only. The user flashed r21 and reports that it
 does not remove the gap it targeted; r21 is withdrawn.
 The user reports flashing 4G r51; playback and feature behavior on it have
-not been reported.
+not been reported. The user flashed 5.5G r25 and reports that it boots.
+Patches for 4G r51 and 5.5G r25 are prepared as release `r51-r25`; r50 and
+r19 remain published as `r50-r19`.
 
 | Target | Current candidate | About → Version | Local validation |
 | --- | --- | --- | --- |
-| Monochrome 4G, Apple 3.1.1 | r51, flashed, unobserved | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
+| Monochrome 4G, Apple 3.1.1 | r51, flashed, unobserved; patch prepared | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
 | Monochrome 4G, Apple 3.1.1 | r50, published | `3.1.1 / r50` | 74 suites, 450 counted tests; exact frozen rebuild. |
-| Late-2006 5.5G, Apple 1.3 | r25, flashed, boots | `1.3 / r25` | 301 release checks; exact frozen rebuild. |
+| Late-2006 5.5G, Apple 1.3 | r25, flashed, boots; patch prepared | `1.3 / r25` | 301 release checks; exact frozen rebuild. |
 | Late-2006 5.5G, Apple 1.3 | r24, flashed only as diagnostic d11 | `1.3 / r24` | 277 release checks; exact frozen rebuild; four clean changes of the reported album in the d11 log. |
 | Late-2006 5.5G, Apple 1.3 | r23, flashed only as diagnostic d09 | `1.3 / r23` | 269 release checks; exact frozen rebuild; six clean changes of the reported album in the d09 log. |
 | Late-2006 5.5G, Apple 1.3 | r22, not flashed | `1.3 / r22` | 251 release checks; exact frozen rebuild. |
@@ -516,7 +518,10 @@ in the candidate's adjacent `.artifacts` directory; earlier attempts stay immuta
 
 ## Offline patch previews
 
-[Download 4G r50 and 5.5G r19 patches and checksums](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19).
+[Download 4G r51 and 5.5G r25 patches and checksums](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r51-r25).
+The previous release,
+[4G r50 and 5.5G r19](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19),
+stays available; it is the one reported working on devices.
 
 These data-only `.ipepatch` files reconstruct the candidates above from the
 matching stock IPSWs. Each ZIP contains exactly `manifest.json` and
@@ -526,6 +531,9 @@ installers and device data are excluded. See
 
 | Target | Download filename | Bundle size | Delta size |
 | --- | --- | ---: | ---: |
+| 4G r51 | `iPod_4.3.1.1-r51.ipepatch` | 36,390 bytes | 35,878 bytes |
+| 4G Rev A r51 | `iPod_10.3.1.1-r51.ipepatch` | 36,398 bytes | 35,878 bytes |
+| 5.5G r25 | `iPod_25.1.3-r25.ipepatch` | 18,509 bytes | 17,989 bytes |
 | 4G r50 | `iPod_4.3.1.1-r50.ipepatch` | 36,270 bytes | 35,754 bytes |
 | 4G Rev A r50 | `iPod_10.3.1.1-r50.ipepatch` | 36,279 bytes | 35,754 bytes |
 | 5.5G r19 | `iPod_25.1.3-r19.ipepatch` | 16,499 bytes | 15,990 bytes |
@@ -535,6 +543,16 @@ original local fixtures below retain their immutable paths; published files
 have identical bytes and SHA-256 hashes.
 
 ```text
+build/release-prep-02/patches-01/iPod_4.3.1.1-r51.ipepatch
+SHA-256 51123b6acf4419e143b1d48180c4b3d64e6f4333f4902c5d78c01bc6bde132c1
+
+build/release-prep-02/patches-01/iPod_10.3.1.1-r51.ipepatch
+SHA-256 1da75e73061287f3f174e3ae4bf0e5115853907d6314a25b19e9e63da301fa80
+Rebuilt Rev A IPSW SHA-256 f095855f41f207a9fadeafa4c7b289c7c56e656e704589d6f8a4291477aace57
+
+build/release-prep-02/patches-01/iPod_25.1.3-r25.ipepatch
+SHA-256 d6275ec2a90f33b6ba42b9ec591c2907cf7ae4cd0a97151da12f567e2a8a0a8e
+
 build/release-prep-01/patches-01/ipod4g-r50.ipepatch
 SHA-256 959685bf6fd87607d9c4a92fb1bbd0df1cd91a616d33fb655634cfbb0946b033
 
@@ -548,10 +566,20 @@ SHA-256 1e1d39895f68abac0cb622cdfc70a305c48abca69976971bb4acae0398445502
 
 The Rev A Apple IPSW has the exact same uncompressed firmware member as the
 regular 4G IPSW (SHA-256 `5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58`).
-Its member name and updater manifest differ. The Rev A patch preserves that
-manifest and uses the validated r50 firmware member. The browser and Python
-helper reconstruct the pinned archive; no Rev A device flash has been reported.
-Fresh Brave and WebKit page checks are under `build/reva-4g-patch-01/`.
+Its member name and updater manifest differ. Each Rev A patch preserves that
+manifest and uses the validated firmware member of the same revision, r50
+or r51. The browser and Python helper reconstruct the pinned archives; no
+Rev A device flash has been reported. Brave and WebKit page checks for r50
+are under `build/reva-4g-patch-01/`.
+
+The r51 and r25 patches were built by `build_patch.py`, which reconstructs
+each release archive through the public helper before it writes a bundle.
+They pass the 30 JavaScript core checks with the real-fixture and Rev A
+cases enabled and 18 page checks each in Brave and Playwright WebKit, where
+the unchanged page downloads the exact r51, Rev A r51 and r25 archives.
+Receipts are under `build/release-prep-02/`. These patches have not been
+published or downloaded back yet; the statements below about published
+bytes describe r50 and r19.
 The published patches reconstruct the exact archive through the public Python helper, native
 `bspatch` plus independent ZIP reconstruction, and both tested browser engines.
 Checksums verify consistency; an unsigned patch does not authenticate its author.
