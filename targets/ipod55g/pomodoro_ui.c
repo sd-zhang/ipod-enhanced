@@ -63,7 +63,12 @@ int pomo_ui_property(void *owner,u32 tag,u32 key,void **out) {
     if(tag==STR && (key==PHASE || key==ACTION || key==RESET_LABEL)) {
         if(key==RESET_LABEL) {*out="Reset";return 1;}
         State state;pomo_snapshot(&state,0);
-        *out=key==PHASE?(state.phase?"Break":"Focus"):(state.running?"Pause":"Start");
+        static const char *const focus[]={"Focus 1 of 4","Focus 2 of 4","Focus 3 of 4","Focus 4 of 4"};
+        u32 full=state.phase==2?900u:state.phase?300u:1500u;
+        if(key==PHASE)
+            *out=(void *)(state.phase==2?"Long Break":state.phase?"Break":focus[state.round&3]);
+        else
+            *out=state.running?"Pause":state.remaining && state.remaining<full?"Resume":"Start";
         return 1;
     }
     return FN(0x1d021c,int (*)(void *,u32,u32,void **))(owner,tag,key,out);
@@ -72,8 +77,10 @@ int pomo_ui_property(void *owner,u32 tag,u32 key,void **out) {
 static void refresh(void *owner,u32 changed) {
     if(!pomo_ui_visible || !active(owner))return;
     State state;pomo_snapshot(&state,0);
-    if(changed || state.phase!=pomo_ui_phase) {
-        pomo_ui_phase=state.phase;
+    /* After a delayed delivery, two focus periods can be adjacent paints. */
+    u32 label=state.phase | (state.round<<2);
+    if(changed || label!=pomo_ui_phase) {
+        pomo_ui_phase=label;
         FN(0x21f37c,void (*)(void *,u32,u32))(owner,STR,PHASE);
     }
     FN(0x21f37c,void (*)(void *,u32,u32))(owner,STR,COUNTDOWN);

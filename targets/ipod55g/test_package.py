@@ -30,6 +30,56 @@ class PackageAudit(unittest.TestCase):
     def test_unmodified_candidate_passes(self):
         self.assertGreater(self.audit(self.firmware)['stock_scripts_preserved'], 1000)
 
+    def test_slide_repaint_rejects_corruption_and_misplacement(self):
+        import render_patch
+        name = 'ipod55g_slide_repaint'
+        for at in (0x202f80, self.symbols[name], self.symbols[name+'_end']-4):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|slide repaint'):
+                self.audit(self.mutate_osos(at))
+        for key in (name, name+'_end'):
+            image = bytearray(self.stock.osos)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'slide repaint placement'):
+                render_patch.apply(image, dict(self.symbols, **{key: self.symbols[key]+4}))
+            self.assertEqual(image, self.stock.osos)
+
+    def test_song_start_branches_and_code_reject_corruption(self):
+        for at in (0xff2dc, 0xa8f84, 0x93994, self.symbols['ipod55g_pair_sort'],
+                   self.symbols['ipod55g_clear_slot'], self.symbols['ipod55g_cached_match']):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|song start'):
+                self.audit(self.mutate_osos(at))
+
+    def test_list_event_branch_and_code_reject_corruption(self):
+        for at in (0x23b704, 0x23b708, self.symbols['ipod55g_list_event'],
+                   self.symbols['ipod55g_list_event_end']-4):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'disc|ELF bytes|list event'):
+                self.audit(self.mutate_osos(at))
+
+    def test_queue_branches_and_code_reject_corruption(self):
+        for at in (0x938d8, 0x939d8, 0x105054, self.symbols['ipod55g_queue_entry'],
+                   self.symbols['ipod55g_queue_append'], self.symbols['ipod55g_queue_notify']):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|queue'):
+                self.audit(self.mutate_osos(at))
+
+    def test_render_branches_and_code_reject_corruption(self):
+        for at in (0x14a378, 0x121200, self.symbols['ipod55g_listener_next'], self.symbols['ipod55g_fill'],
+                   self.symbols['ipod55g_row_blocks'], self.symbols['ipod55g_row_blocks']+156,
+                   0x11db34, 0x109e2c, 0x11e0cc, 0x11e0d4, 0x21f0d8, 0x21f0dc,
+                   0x116768, 0x11db30, 0xc5884, 0xc5abc, self.symbols['ipod55g_glyph_pair'],
+                   self.symbols['ipod55g_blend_bitmap'], self.symbols['ipod55g_copy_shifted'],
+                   self.symbols['ipod55g_cover_and'], self.symbols['ipod55g_cover_and_shifted']):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|render'):
+                self.audit(self.mutate_osos(at))
+
+    def test_render_installer_checks_all_contracts_before_editing(self):
+        import render_patch
+        for start, _, _ in render_patch.CONTRACTS:
+            image = bytearray(self.stock.osos)
+            image[start] ^= 1
+            before = bytes(image)
+            with self.subTest(at=hex(start)), self.assertRaisesRegex(ValueError, 'native render'):
+                render_patch.apply(image, self.symbols)
+            self.assertEqual(image, before)
+
     def test_clicker_cycle_output_and_refresh_corruption_is_rejected(self):
         for at in (0x192368, 0x192394, 0x192398, 0x1923a4, 0x1923a8,
                    0x193804, 0x19381c, 0x193e3c, 0x193e4c):
@@ -57,6 +107,11 @@ class PackageAudit(unittest.TestCase):
 
     def test_disc_native_branches_vtables_and_helpers_reject_corruption(self):
         for at, reason in ((0xcc810, 'disc branch'), (0xcc960, 'disc branch'),
+                           (0xcc894, 'disc branch'), (0x11443c, 'disc native contract'),
+                           (0xd0b04, 'disc branch'), (0xd0b94, 'disc branch'),
+                           (0xd0b98, 'disc native contract'), (0x9c920, 'disc native contract'),
+                           (0x9f904, 'disc native contract'), (0x9c8a0, 'disc native contract'),
+                           (self.symbols['album_entry_tail'], 'ELF bytes'),
                            (0x19eccc, 'disc branch'), (0x1e8508, 'disc branch'),
                            (0x23a164, 'disc branch'), (0x23a364, 'disc branch'),
                            (0x23a37c, 'disc branch'), (0x23a660, 'disc branch'),

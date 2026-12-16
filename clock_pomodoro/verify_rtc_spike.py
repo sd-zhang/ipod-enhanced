@@ -46,7 +46,7 @@ class Clock(NativeMachine):
         self.cpu.mem_map(0x60004000, 0x2000)
         if integrated_table is None:
             self.cpu.mem_write(TABLE - 16, b'\xa5' * (16 + 120 + 16))
-        else:
+        elif self.read(0x4b0) <= 0x1453465c:
             self.cpu.mem_map((integrated_table - 256) & ~0xfff, 0x3000)
         self.cpu.mem_write(self.table, bytes(120))
         self.write(SELECTED, -1)

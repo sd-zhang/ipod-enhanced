@@ -33,6 +33,8 @@ class PlaylistCache(unittest.TestCase):
     def original(self):
         data = bytearray(self.image)
         struct.pack_into('<I', data, 0x1137c4, 0xe92d4070)
+        for at in (0x938d8, 0x939d8, 0x105054, 0xff2dc, 0xa8f84, 0x93994):
+            data[at:at+4] = self.stock[at:at+4]
         return bytes(data)
 
     def machine(self, image, values=None, callback=None):
@@ -290,13 +292,196 @@ class PlaylistCache(unittest.TestCase):
                 self.assertEqual(outcomes[1][0], expected)
                 self.assertEqual(outcomes[1][1], chosen_id if chosen_id in expected else 0)
 
+    def test_queue_lookup_uses_live_order_bounds_and_native_aliases(self):
+        if 'ipod55g_queue_entry' not in self.symbols:
+            self.skipTest('package predates r38')
+        from research_actions import STACK
+        header, order = QUEUE+0x1000, QUEUE+0x2000
+        def run(image):
+            m = Machine(image)
+            m.write(QUEUE+4, 0x706c7374)
+            m.write(QUEUE+0x28, header)
+            m.write(header+0x30, 3 << 16)
+            m.write(order+16, 10, 20, 30)
+            m.write(QUEUE+0x2fc+4*4, order)
+            values = []
+            for sort in (1, 6, 9, 24, 48, 0x34):
+                if sort <= 48:
+                    m.write(QUEUE+0x2fc+4*sort, order)
+                for reverse in (0, 1, 0x100):
+                    for row in (0, 1, 2, 3, 0xffffffff):
+                        for reg, val in zip((0, 1, 2, 3, 9), (QUEUE, sort, reverse, row, QUEUE)):
+                            m.cpu.reg_write(getattr(arm, f'UC_ARM_REG_R{reg}'), val)
+                        m.cpu.reg_write(arm.UC_ARM_REG_SP, STACK)
+                        m.cpu.emu_start(0x938d8, 0x938dc, count=300)
+                        self.assertEqual(m.cpu.reg_read(arm.UC_ARM_REG_PC), 0x938dc)
+                        self.assertEqual(m.cpu.reg_read(arm.UC_ARM_REG_SP), STACK)
+                        values.append(m.reg(0))
+            return values
+        expected = ([10, 20, 30, 0, 0] + [30, 20, 10, 0, 0] + [10, 20, 30, 0, 0])*6
+        self.assertEqual(run(self.original()), expected)
+        self.assertEqual(run(self.image), expected)
+
+    def test_queue_delivery_rechecks_live_receivers_after_each_callback(self):
+        if 'ipod55g_queue_notify' not in self.symbols:
+            self.skipTest('package predates r38')
+        sender, handle, array, callback = QUEUE+0x30, QUEUE+0x1000, QUEUE+0x1100, 0x10062000
+        def send(target, count, change=None):
+            m = Machine(self.image)
+            m.write(sender, 0x4d536e64, 0, 0, 2, 0x61726179, 8, count)
+            m.write(sender+0x28, handle)
+            m.write(handle, array)
+            for i in range(3):
+                receiver = QUEUE+0x2000+0x100*i
+                m.write(array+8*i, receiver, 0)
+                m.write(receiver, 0x4d526376, 0)
+                m.write(receiver+0x30, callback, 10+i)
+            events = []
+            def receive():
+                sp = m.cpu.reg_read(arm.UC_ARM_REG_SP)
+                events.append((tuple(m.reg(i) for i in range(4)), m.read(sp), m.read(sender+8)))
+                if len(events) == 1:
+                    if change == 'move': m.write(handle, array+16)
+                    if change == 'disable': m.write(array+4, 1)
+                    if change == 'remove': m.write(array, 0)
+                    if change == 'shrink': m.write(sender+0x18, 0)
+                    if change == 'generation': m.write(sender+12, 3)
+                return 123
+            m.hook(callback, receive)
+            instructions = []
+            m.cpu.hook_add(UC_HOOK_CODE, lambda *args: instructions.append(args[1]))
+            result = m.call(target, sender, 0x61706c69, QUEUE, 0, 0)
+            self.assertEqual(m.read(sender+8), 0)
+            return (events, result, bytes(m.cpu.mem_read(QUEUE, 0x2400))), len(instructions)
+        for count, change in ((0, None), (1, None), (2, None), (3, None), (2, 'move'),
+                              (2, 'disable'), (2, 'remove'), (2, 'shrink'), (2, 'generation')):
+            with self.subTest(count=count, change=change):
+                stock, before = send(0xb2bc4, count, change)
+                actual, after = send(self.symbols['ipod55g_queue_notify'], count, change)
+                self.assertEqual(actual, stock)
+                if count == 2 and not change:
+                    self.assertEqual([event[1] for event in actual[0]], [11, 10])
+                    self.assertLess(after, before)
+
+    def test_song_start_fallbacks_and_cached_predicate(self):
+        if 'ipod55g_pair_sort' not in self.symbols: self.skipTest('package predates r40')
+        m = self.machine(self.image)
+        calls = []
+        def record():
+            calls.append(tuple(m.reg(i) for i in range(4)))
+            return 0x1234
+        for at in (0xaddd8, 0xa7ed0): m.hook(at, record)
+        for n, cmp, ctx in ((65536, 0xb65b0, 0), (24, 0xb65b4, 0), (24, 0xb65b0, 1)):
+            args = QUEUE, n, cmp, ctx
+            m.call(self.symbols['ipod55g_pair_sort'], *args)
+            self.assertEqual(calls.pop(), args)
+        m.call(self.symbols['ipod55g_clear_slot'], QUEUE+1, 64)
+        self.assertEqual(calls.pop()[:2], (QUEUE+1, 64))
+        for status in range(1, 256):
+            m.write(QUEUE+0x1c, 0xabcd0000 | status)
+            args = QUEUE+0x1000, QUEUE, QUEUE+0x2000
+            result = m.call(self.symbols['ipod55g_cached_match'], *args)
+            self.assertEqual(result, int(status == 1))
+        self.assertFalse(calls)
+
+    def test_predicate_cold_entry_preserves_native_writes_and_cost(self):
+        if 'ipod55g_cached_match' not in self.symbols: self.skipTest('package predates r40')
+        query, entry, owner, record = QUEUE+0x1000, QUEUE+0x2000, QUEUE, QUEUE+0x3000
+        def run(target):
+            m = self.machine(self.image)
+            m.write(entry, owner)
+            m.write(entry+0x20, record)
+            count = [0]
+            m.cpu.hook_add(UC_HOOK_CODE, lambda *_: count.__setitem__(0, count[0]+1))
+            result = m.call(target, query, entry, owner)
+            return (result, bytes(m.cpu.mem_read(owner, 0x4000))), count[0]
+        old, new = run(0x1142a8), run(self.symbols['ipod55g_cached_match'])
+        self.assertEqual(old[0], new[0])
+        self.assertLessEqual(new[1], old[1])
+
+    def test_reverse_index_exact_native_pairs_and_cost(self):
+        if 'ipod55g_pair_sort' not in self.symbols: self.skipTest('package predates r40')
+        import random
+        rng = random.Random(55)
+        source, result = QUEUE, QUEUE+0x10000
+        vm = [self.machine(data) for data in (self.original(), self.image)]
+        def run(m, keys, fail):
+            n = len(keys)
+            size = 16+8*n
+            m.write(source+12, n, *keys)
+            m.cpu.mem_write(result-8, b'\xa5'*(size+16))
+            def allocate():
+                self.assertEqual(m.reg(0), size)
+                return 0 if fail else result
+            m.hook(0xa8178, allocate)
+            m.instruction_limit = 1000000
+            count = [0]
+            handle = m.cpu.hook_add(UC_HOOK_CODE, lambda *_: count.__setitem__(0, count[0]+1))
+            address = m.call(0xff280, source)
+            m.cpu.hook_del(handle)
+            self.assertEqual(address, 0 if fail else result)
+            return bytes(m.cpu.mem_read(result-8, size+16)), count[0]
+
+        for n in (0, 1, 2, 15, 16, 17, 18, 31, 32, 129, 512):
+            ordered = [0x11000000+i*64 for i in range(n)]
+            shuffled = ordered.copy()
+            rng.shuffle(shuffled)
+            for keys in (ordered, ordered[::-1], shuffled, [1]*n,
+                         [rng.randrange(7) for _ in ordered],
+                         [rng.getrandbits(32) for _ in ordered]):
+                with self.subTest(n=n, sample=keys[:3]):
+                    old, new = [run(m, keys, False) for m in vm]
+                    self.assertEqual(old[0], new[0])
+                    if n == 512 and keys is ordered:
+                        self.assertLess(new[1]*2, old[1])
+        self.assertEqual(run(vm[0], ordered, True), run(vm[1], ordered, True))
+
+    def test_fixed_pool_native_refills_clear_only_one_slot(self):
+        if 'ipod55g_clear_slot' not in self.symbols: self.skipTest('package predates r40')
+        # Run the actual fixed allocator including its free list and null return.
+        pool, base = QUEUE, QUEUE+0x1000
+        def run(image, stride):
+            m = self.machine(image)
+            m.write(pool, 0x46697841, stride, 25, 0)
+            blocks, slots = [], []
+            def allocate():
+                self.assertEqual(m.reg(0), stride*25+36)
+                if len(blocks) == 2: return 0
+                address = base+len(blocks)*0x1000
+                blocks.append(address)
+                m.cpu.mem_write(address, b'\xa5'*0x1000)
+                return address
+            m.hook(0xa8178, allocate)
+            count = [0]
+            m.cpu.hook_add(UC_HOOK_CODE, lambda *_: count.__setitem__(0, count[0]+1))
+            for _ in range(50):
+                ptr = m.call(0xa8e8c, pool)
+                self.assertEqual(bytes(m.cpu.mem_read(ptr, stride)), bytes(stride))
+                slots.append(ptr)
+                m.cpu.mem_write(ptr, b'\xcc'*stride)
+            self.assertEqual(m.call(0xa8e8c, pool), 0)
+            return (slots, bytes(m.cpu.mem_read(pool, 0x3000))), count[0]
+        for stride in (32, 48, 64, 80):
+            old, new = [run(im, stride) for im in (self.original(), self.image)]
+            self.assertEqual(old[0], new[0])
+            if stride == 64:
+                self.assertLess(new[1]*3, old[1]*2)
+
     def test_patch_rejects_changed_native_profile_or_bad_target(self):
         import playlist_cache
-        for at in (0x1137c4, 0x1137ec, 0x110208, 0x110274, 0x1102f0, 0x110304):
+        for at in (0x1137c4, 0x1137ec, 0x110208, 0x110274, 0x1102f0, 0x110304,
+                   0x938d8, 0x939d8, 0x105054, 0xeae38, 0x10f49c, 0xb2c78, 0xfc388, 0xe4984,
+                   0xff2dc, 0xb65b8, 0xadf20, 0xa8f84, 0xa7ee4, 0x93994, 0x1145cc):
             image = bytearray(self.original())
             image[at] ^= 1
+            before = bytes(image)
             with self.subTest(address=hex(at)), self.assertRaises(ValueError):
                 playlist_cache.apply(image, self.symbols)
+            self.assertEqual(image, before)
+        for at, name, _ in playlist_cache.QUEUE_CALLS + playlist_cache.START_CALLS:
+            if name not in self.symbols: continue
+            with self.subTest(symbol=name), self.assertRaises(ValueError):
+                playlist_cache.apply(bytearray(self.original()), {**self.symbols, name: at})
         for name, size in (('ipod55g_playlist_invalidate', 644), ('ipod55g_playlist_scan', 1192)):
             if name not in self.symbols: continue
             # Below the extension, misaligned, past the image, and one word short.

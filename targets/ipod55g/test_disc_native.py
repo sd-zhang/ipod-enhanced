@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from unicorn import arm_const as arm
+from unicorn import UC_HOOK_CODE, arm_const as arm
 from image import load_stock, resources, word
 from layout import SOURCE, finish, install_elf, link
 from actions import records
@@ -35,7 +35,7 @@ def half(m, address, value):
 
 
 def import_track_metadata(m, track, disc, total, *, year=2023, bitrate=256,
-                          endian='<', header_length=0x1b4, track_id=123):
+                          endian='<', header_length=0x1b4, track_id=123, duration=0, start=0, stop=0):
     """Run Apple's header read, normalization and scalar import, not field seeding.
 
     The file-read and track-constructor boundaries are supplied. The native
@@ -45,7 +45,8 @@ def import_track_metadata(m, track, disc, total, *, year=2023, bitrate=256,
     header = bytearray(0x1b4)
     header[:4] = b'mhit' if endian == '<' else b'tihm'
     for offset, value in ((4, header_length), (8, len(header)), (0x10, track_id),
-                          (0x14, 1), (0x34, year), (0x38, bitrate),
+                          (0x14, 1), (0x28, duration), (0x34, year), (0x38, bitrate),
+                          (0x44, start), (0x48, stop),
                           (0x5c, disc), (0x60, total)):
         struct.pack_into(endian + 'I', header, offset, value)
     context = OUT + 0x1400
@@ -62,8 +63,8 @@ def import_track_metadata(m, track, disc, total, *, year=2023, bitrate=256,
         m.cpu.reg_write(arm.UC_ARM_REG_R6, DB)
         m.cpu.reg_write(arm.UC_ARM_REG_R7, context + 0x40000)
         m.cpu.reg_write(arm.UC_ARM_REG_R9, context)
-        m.cpu.emu_start(0xd798c, 0xd7a94, count=10000)
-        assert m.cpu.reg_read(arm.UC_ARM_REG_PC) == 0xd7a94, 'native metadata importer did not finish'
+        m.cpu.emu_start(0xd798c, 0xd7ab4, count=10000)
+        assert m.cpu.reg_read(arm.UC_ARM_REG_PC) == 0xd7ab4, 'native metadata importer did not finish'
         assert m.cpu.reg_read(arm.UC_ARM_REG_SP) == STACK
     finally:
         for at, hook in previous.items():
@@ -245,6 +246,67 @@ class DiscSeparatorsNative(unittest.TestCase):
                 self.assertEqual(m.read(listing + 0xb8), 3)
                 self.select(m, listing, 0)
                 self.assertEqual(self.logical(m), 0)
+
+    def album_scan(self, image, names, target, *, shared=False, reverse=False, flags=False):
+        m, entries = self.library([('stub', 1, 1)] * len(names), target, image)
+        # Distinct IDs can name the same album. Reuse one storage buffer so
+        # retaining the last borrowed pointer cannot pass the test.
+        reads, comparisons = [], []
+        def lookup():
+            self.assertEqual(m.reg(0), DB + 0x138)
+            reads.append(m.reg(1))
+            data = names[m.reg(1) - 1].encode('utf-16le')
+            m.cpu.mem_write(OUT + 0x500, data)
+            m.write(m.reg(2), OUT + 0x500)
+            m.write(m.reg(3), len(data))
+            return 0
+        m.hook(0x9efe0, lookup)
+        for i, entry in enumerate(entries):
+            track = m.read(entry + 0x20)
+            if shared:
+                m.write(track + 0x34, names.index(names[i]) + 1)
+            if flags:
+                m.cpu.mem_write(track + 0x15, bytes([2 if i % 2 else 0]))
+                half(m, track + 0xb6, 1 if i % 3 else 2)
+        if flags:
+            m.cpu.mem_write(QUERY + 0xc95, bytes([1]))
+            m.cpu.mem_write(QUEUE + 0xed, bytes([0x80]))
+            m.write(QUERY + 0xc2c, 1, 2)
+            m.cpu.mem_write(entries[1] + 0x1c, bytes([2]))
+            m.cpu.mem_write(entries[2] + 0x1c, bytes([1]))
+        m.cpu.mem_write(QUERY + 0xc38, bytes([reverse]))
+        def count(cpu, pc, size, _):
+            if pc == 0x91c7c:
+                comparisons.append(pc)
+        h = m.cpu.hook_add(UC_HOOK_CODE, count)
+        index, n = self.build_index(m)
+        m.cpu.hook_del(h)
+        rows = [m.read(index + 4*i) for i in range(n)]
+        cache = [m.cpu.mem_read(e + 0x1c, 1)[0] for e in entries]
+        return (rows, cache, m.cpu.mem_read(QUEUE + 0x168, 1)), len(reads), len(comparisons)
+
+    def test_album_scan_reuses_text_without_changing_native_row_order(self):
+        names = [name for name in ('Blue', 'Blue Moon', 'Green', 'Blue') for _ in range(8)]
+        for shared in (True, False):
+            with self.subTest(shared=shared):
+                native = self.album_scan(self.stock, names, 'Blue', shared=shared)
+                patched = self.album_scan(self.image, names, 'Blue', shared=shared)
+                self.assertEqual(patched[0], native[0])
+                self.assertEqual(len(patched[0][0]), 16)
+                self.assertEqual(patched[1], 4 if shared else len(names))
+                self.assertEqual(patched[2], 4)
+
+    def test_album_scan_retains_collation_entry_flags_and_reverse(self):
+        names = ['Café', 'Café', 'Cafe', 'Cafe', ' Café', 'CAFÉ', '緑', '緑', 'Café',
+                 'Café', 'Café', 'Café', 'X' * 120 + 'a', 'X' * 120 + 'b']
+        for target, flags, reverse in (('Café', False, False), ('Café', True, False),
+                                       ('緑', False, True), (names[-1], False, False)):
+            options = dict(shared=True, reverse=reverse, flags=flags)
+            native = self.album_scan(self.stock, names, target, **options)
+            patched = self.album_scan(self.image, names, target, **options)
+            self.assertEqual(patched[0], native[0])
+            if reverse:
+                self.assertEqual(patched, native)
 
     def test_album_constructor_publishes_visual_count_with_native_song_index(self):
         m, entries = self.library([('Alpha', 1, 2), ('Other', 3, 3), ('Alpha', 2, 2)])

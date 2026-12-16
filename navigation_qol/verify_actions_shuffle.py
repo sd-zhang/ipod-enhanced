@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from native_fixture import load_image
-from verify_actions_widgets import ActionsVMDisplay
+from verify_actions_widgets import ActionsVMDisplay, action_row
 from verify_resources import directory
 from unicorn import UC_HOOK_CODE
 
@@ -40,9 +40,10 @@ class NativeActionsShuffle(unittest.TestCase):
         m.call(0xe7658, m.global_slot(0x9ba), m.object(27, settings))
         m.prepare_renderer()
         m.call(0xdd19c, m.RENDERER, 0x6100, 0, 30, 300)
-        m.call(0xc60ac, m.menu, 2)
-        self.assertEqual(m.call(0x96fc4, m.menu), 2)
-        item = m.call(0x6cebc, m.read(m.menu + 0xe8), 2)
+        index = action_row(self.image, 2)
+        m.call(0xc60ac, m.menu, index)
+        self.assertEqual(m.call(0x96fc4, m.menu), index)
+        item = m.call(0x6cebc, m.read(m.menu + 0xe8), index)
         # Provider resolution ran during actual item construction.
         self.assertEqual(m.read(item + 0x18), settings)
         native_events, invalidations = [], []
@@ -83,7 +84,7 @@ class NativeActionsShuffle(unittest.TestCase):
                 self.assertEqual([m.read(event + o) for o in (4, 8, 12, 16, 20)],
                                  [0x6d656e75, 0x4d6e7543, 2155 * 4 + 2, m.menu, item])
                 self.assertEqual(bytes(m.cpu.mem_read(event + 0x19, 1)), b'\x22')
-                self.assertIn((m.menu, (36, 0, 54, 150)), invalidations)
+                self.assertIn((m.menu, (18*index, 0, 18*(index+1), 150)), invalidations)
                 # Deliver the actual event to the actual registered renderer
                 # handler; native script VM and settings handler continue here.
                 self.assertEqual(m.call(0x80870, m.RENDERER, event), 1)

@@ -29,6 +29,8 @@ class NativeMachine(Machine):
         super().__init__(image)
         self.image = image
         self.cpu.mem_map(0x10300000, 0x200000)
+        if self.read(0x4b0) > 0x1453465c:
+            self.cpu.mem_map(0x14534000, 0x10000)
         self.cpu.mem_write(0x10390004, image[0x32de04:0x32de04 + 0xd96c])
         self.allocations = {}
         self.freed = []

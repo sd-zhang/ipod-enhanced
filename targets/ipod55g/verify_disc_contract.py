@@ -43,6 +43,12 @@ CONTINUATIONS = (
     (0x23a5c0, 0xe8bd807c), (0x23bab8, 0xe1a04000),
 )
 REGIONS = (
+    (0x1142a8, 0x1145e8, 'efbbaef44fe3fbbcd15bc4387df20f32a75c845a606804ebd85af7753c53e860'),
+    (0x9c838, 0x9c9c0, '86c400e7cb091fd14eef715ff761dc178bd7f94e4d867736d528e98da1e68042'),
+    (0xd080c, 0xd0ffc, '0c3519e688937b2cefc8fa6acaffded7763306c92d586294b425dab23018286b'),
+    (0x9f8b8, 0x9f938, 'c0b7200f4b159aa2e80cba72104e436980dea57d358dc8ffa1e35fe1c4e8c6ca'),
+    (0x91c7c, 0x91d44, '30f32bf76c64e3d4aa3f0d8cf44eab7fa50441b2d12991cc6c244fb5fdea6f7f'),
+    (0xeae38, 0xeaf00, '9b6e3b6635b3aed4223331e5822811ed3e5cd84e6063755e634b3998fd22cb9c'),
     (0xcc7a8, 0xcc998, '533fccaf869b4d22253f82eba5dbafaedad9ec75f235337129397cf9c85b3a26'),
     (0xd7a60, 0xd7aa0, 'bcf3e5936d66e5d422d9eb8fb56bf3e50ea8ead3aa41c878c1afb86b0a3dac74'),
     (0xa376c, 0xa37b8, '711abed895a46f89e3f2834c641bd7c62b0ff8880abcc318f947e67d58156658'),
@@ -63,7 +69,15 @@ def audit(image, stock, symbols, expected):
     if 'discs_index_alloc' not in symbols:
         return None  # The unchanged r9 package still has its original contract.
     originals = {}
-    for at, original, name, opcode in BRANCHES:
+    branches = BRANCHES
+    if 'ipod55g_list_event' in symbols:
+        # Keep the full original handler hash check below, including its push.
+        branches += ((0x23b704, 0xe92d4070, 'ipod55g_list_event', 0xea),)
+    if 'album_scan_hook' in symbols:
+        branches += ((0xcc894, 0xe3a07000, 'album_scan_hook', 0xea),
+                     (0xd0b04, 0xebff2f76, 'albums_lookup', 0xeb),
+                     (0xd0b94, 0xebff0438, 'albums_compare', 0xeb))
+    for at, original, name, opcode in branches:
         assert word(stock, at) == original, f'disc stock branch {at:#x}'
         target = symbols[name]
         assert TEXT <= target < symbols['__extension_end'] and target % 4 == 0, 'disc helper placement'

@@ -78,6 +78,8 @@ class Machine:
 
 
 class NativeUI(unittest.TestCase):
+    menu_step = 8
+
     def setUp(self):
         self.m = Machine(self.image)
 
@@ -126,7 +128,8 @@ class NativeUI(unittest.TestCase):
                 self.assertEqual(m.read(control + 0x18), 0x53747220)
                 self.assertEqual(m.read(control + 0x1c) & 0xffff, word(record, 12))
                 self.assertEqual(bytes(m.cpu.mem_read(control + 0x28, 48)), record[0x1c:0x4c])
-                self.assertEqual([m.read(control + o) for o in (0xe0, 0xe4, 0xe8, 0xf8)], [140, 1250, 8, 25])
+                self.assertEqual([m.read(control + o) for o in (0xe0, 0xe4, 0xe8, 0xf8)],
+                                 [140, 1250, self.menu_step, 25])
                 self.assertEqual([m.read(control + o) for o in (0xdc, 0xec, 0xf0, 0xf4)], [0] * 4)
                 self.assertEqual(m.read(control + 0x11c), control)  # timer recipient
                 self.assertEqual(m.read(control + 0x120), 0x1000b100)
@@ -287,4 +290,6 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     args = parser.parse_args()
     NativeUI.image = payload(archive(args.candidate)["Firmware-4.3.1.1"], 0x4200)
+    if (args.candidate.with_suffix('.artifacts') / 'r52_wheel.elf').is_file():
+        NativeUI.menu_step = 4
     unittest.main(argv=[__file__], verbosity=2)

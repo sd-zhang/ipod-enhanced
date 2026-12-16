@@ -4,6 +4,117 @@
 .text
 .balign 4
 
+/* The Albums builder calls 9c8e4, which calls 9c838 when there are no
+ * folders. Reuse its materialized forward vector only for that case.
+ * An absent vector must still go through native lazy construction. */
+.global albums_lookup
+.type albums_lookup,%function
+albums_lookup:
+    cmp r1, #6
+    cmpeq r2, #0
+    bne .Llookup_native
+    ldr ip, [r0, #4]
+    ldr r2, 1f
+    cmp ip, r2
+    mov r2, #0
+    bne .Llookup_native
+    ldr ip, [r0, #0x28]
+    ldrh r2, [ip, #0x30]
+    cmp r2, #0
+    mov r2, #0
+    bne .Llookup_native
+    ldrh ip, [ip, #0x32]
+    cmp r3, ip
+    bhs .Llookup_native
+    ldr ip, [r0, #0x314]
+    cmp ip, #0
+    addne ip, ip, r3, lsl #2
+    ldrne r0, [ip, #0x10]
+    bxne lr
+.Llookup_native:
+    ldr pc, 2f
+1:  .word 0x706c7374
+2:  .word 0x9c8e4
+.size albums_lookup, .-albums_lookup
+
+/* d0b94 compares two equal-length UTF-16 names for equality only. Keep
+ * the initial collation setup, all other indexes, and every nonidentical
+ * pair on the native path. Preserve all five arguments on fallback. */
+.global albums_compare
+.type albums_compare,%function
+albums_compare:
+    ldr ip, [sp, #0x3c]
+    cmp ip, #6
+    bne .Lcompare_native
+    ldr ip, 1f
+    ldr ip, [ip]
+    cmp ip, #0
+    cmpne r2, #0
+    beq .Lcompare_native
+    push {r4, r5}
+    lsl ip, r2, #1
+.Lcompare_unit:
+    sub ip, ip, #2
+    ldrh r4, [r1, ip]
+    ldrh r5, [r3, ip]
+    cmp r4, r5
+    bne .Lcompare_different
+    cmp ip, #0
+    bne .Lcompare_unit
+    pop {r4, r5}
+    mov r0, #0
+    bx lr
+.Lcompare_different:
+    pop {r4, r5}
+.Lcompare_native:
+    ldr pc, 2f
+1:  .word 0x1081e078
+2:  .word 0x91c7c
+.size albums_compare, .-albums_compare
+
+/* cc894 runs with the database locked and the output allocated. Only
+ * forward selector 6 can borrow the album vector. Keep both original
+ * publication and the shared disc footer on the way out. */
+.global album_scan_hook
+.type album_scan_hook,%function
+album_scan_hook:
+    ldr r0, [sp, #16]
+    cmp r0, #6
+    ldreq r0, [sp, #12]
+    cmpeq r0, #0
+    cmpeq r5, #0
+    bne .Lstock_scan
+    ldr r0, [sp, #24]
+    ldr r1, [sp, #20]
+    mov r2, fp
+    ldr r3, [sp, #8]
+    bl album_scan
+    cmp r0, #0
+    blt .Lstock_scan
+    mov r8, r0
+    ldr pc, 1f
+.Lstock_scan:
+    mov r7, #0
+    ldr pc, 2f
+1:  .word 0xcc958
+2:  .word 0xcc898
+.size album_scan_hook, .-album_scan_hook
+
+/* Recreate 1142a8's saved frame and live registers for the part after
+ * the text filters. Apple still decides compilation, folder, media type,
+ * source and other per-entry conditions. Its epilogue restores this frame. */
+.global album_entry_tail
+.type album_entry_tail,%function
+album_entry_tail:
+    push {r1-r9, lr}
+    mov r5, r0
+    mov r4, r1
+    mov r7, r2
+    mov r6, #2
+    ldr pc, 1f
+1:  .word 0x11443c
+.size album_entry_tail, .-album_entry_tail
+
 /* r0 is the database, r8 the filtered count, and fp the unpublished index. */
 .global discs_finish_index_hook
 .type discs_finish_index_hook,%function

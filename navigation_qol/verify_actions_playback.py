@@ -136,12 +136,13 @@ class NativePlaybackEntry(unittest.TestCase):
                 m.run(2536, m.event)
                 m.run(1888, m.event)
                 self.assertEqual(m.run(command, m.event), 0xc0000002)
-                self.assertIn(old_browse, m.freed)
+                retained = m.read(0x4b0) > 0x1453465c
+                self.assertEqual(old_browse in m.freed, not retained)
                 self.assertEqual(bytes(m.cpu.mem_read(QUERY + 0x44, 0x14)), playing)
                 self.assertEqual(m.queue, queue)
                 self.assertEqual(m.audio_requests, audio)
                 self.assertEqual([m.call(0x4e028, QUERY, w) for w in m.wrappers], [1, 0, 0])
-                for expected in (2537, 2015, 1882):
+                for expected in ((2015, 2075) if retained else (2537, 2015, 1882)):
                     m.run(m.binding(3, 0x6e) >> 2, m.event)
                     self.assertEqual(m.read(m.read(APP + 0x104) + 8) >> 2, expected)
                 self.assertEqual(m.audio_requests, audio)

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import verify_actions
 from native_fixture import APP, load_image
-from verify_actions_widgets import ActionsVMDisplay
+from verify_actions_widgets import ActionsVMDisplay, action_row
 from verify_resources import directory, word
 
 SETTINGS, QUERY, PREFS = 0x10060000, 0x10062000, 0x10064000
@@ -17,7 +17,7 @@ def machine(image):
     with patch.object(verify_actions, 'ScriptVM', lambda image: ActionsVMDisplay(image, settings=SETTINGS)):
         m = verify_actions.menu_machine(image)
     assert m.read(m.menu + 0xa0) >= 5, 'Sleep Timer row is missing'
-    item = m.call(0x6cebc, m.read(m.menu + 0xe8), 4)
+    item = m.call(0x6cebc, m.read(m.menu + 0xe8), action_row(image, 4))
     assert m.read(m.read(item + 0x10) + 8) == 2160 * 4 + 2, 'Sleep Timer command is missing'
     m.write(SETTINGS + 0x58, QUERY)
     m.write(QUERY, PREFS)
@@ -31,7 +31,7 @@ def machine(image):
     m.call(0xdd19c, m.RENDERER, 0x6100, 0, 30, 300)
     m.run(2536, m.event)
     m.run(1888, m.event)
-    m.call(0xc60ac, m.menu, 4)
+    m.call(0xc60ac, m.menu, action_row(image, 4))
     m.timer_requests = []
     m.submenu_selections = []
     m.hook(m.method_address(3, 0xa0), lambda: m.submenu_selections.append(
@@ -46,12 +46,13 @@ class SleepShortcut(unittest.TestCase):
         old = g['Menu'][1][0x4581][44:84]
         menu = g['Menu'][1][0x6102]
         self.assertGreaterEqual(word(menu, 0), 5)
-        row = bytearray(menu[164:204])
+        offset = 4 + 40 * action_row(self.image, 4)
+        row = bytearray(menu[offset:offset+40])
         self.assertEqual(word(row, 4), 0x22)
         self.assertEqual(struct.unpack_from('<H', row, 22)[0], 0)
         row[4:8], row[22:24] = old[4:8], old[22:24]
         self.assertEqual(row, old)
-        self.assertEqual(word(menu, 176), 2160 * 4 + 2)
+        self.assertEqual(word(menu, offset+12), 2160 * 4 + 2)
 
     def test_center_opens_stock_sleep_menu_and_back_returns_to_actions(self):
         m = machine(self.image)
@@ -73,7 +74,7 @@ class SleepShortcut(unittest.TestCase):
 
     def test_all_stock_choices_apply_minutes_and_return_to_actions(self):
         m = machine(self.image)
-        item = m.call(0x6cebc, m.read(m.menu + 0xe8), 4)
+        item = m.call(0x6cebc, m.read(m.menu + 0xe8), action_row(self.image, 4))
         self.assertEqual(m.read(item + 0x18), SETTINGS)
         for key, minutes in ((0x27da, 65535), (0x27db, 15), (0x27dc, 30),
                              (0x27dd, 60), (0x27de, 90), (0x27df, 120)):

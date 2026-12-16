@@ -52,6 +52,9 @@ def main():
         from test_read_ahead_skip_native import ReadAheadSkip, NativeMp3Start
         from test_disc_native import DiscSeparatorsNative
         from test_disc_render_native import DiscRenderNative
+        from test_render_native import RenderNative
+        from test_ui_fast_native import UIWork
+        from test_bitmap_native import ArtworkNative, BitmapNative
         from test_disc_fast_scroll_native import DiscFastScrollNative
         from test_disc_popup_native import DiscPopupNative
         from test_quick_scroll_native import QuickScrollNative
@@ -63,6 +66,10 @@ def main():
                      ScriptGlobals, PlaylistCache, DiscSeparatorsNative, DiscRenderNative,
                      DiscFastScrollNative, DiscPopupNative, QuickScrollNative,
                      ClickerNative, ClickerAudioNative, *about_test_cases(package),
+                     *((RenderNative,) if 'ipod55g_copy_rect' in symbols else ()),
+                     *((UIWork,) if 'ipod55g_listener_next' in symbols else ()),
+                     *((BitmapNative,) if 'ipod55g_blend_bitmap' in symbols else ()),
+                     *((ArtworkNative,) if 'ipod55g_copy_shifted' in symbols else ()),
                      *((HandoverHold, PowerTask) if 'ipod55g_handover_hold_hook' in symbols else ()),
                      *((ReadAheadSkip, NativeMp3Start) if 'ipod55g_read_ahead_request_hook' in symbols else ())):
             def setup(cls):

@@ -52,6 +52,8 @@ class PomodoroHome(unittest.TestCase):
         pomodoro_home.apply(image, cls.symbols)
         updates = pomodoro_home.resource_updates(image)
         updates['Str '][KEY] = b'Pomodoro\0'
+        updates['Str '][0x7110] = b'Playing Next\0'
+        updates['Str '][0x7130] = b'Recently Added\0'
         updates['TCmd'] = {0x2380: merge_scripts(image, pomodoro_home.script_updates(image))}
         extend_resources(image, updates)
         cls.image = finish(image)
@@ -61,7 +63,7 @@ class PomodoroHome(unittest.TestCase):
         if hasattr(cls, 'build'):
             cls.build.cleanup()
 
-    def test_resources_insert_only_pomodoro_immediately_below_stopwatch(self):
+    def test_resources_insert_pomodoro_below_stopwatch_and_queue_below_search(self):
         for key, offset, previous in ((0x5e1e, 24, 0x5f85), (0x6018, 28, 0x60005f85)):
             old = records(payload(self.stock, 'Menu', key))
             new = records(payload(self.image, 'Menu', key))
@@ -70,8 +72,59 @@ class PomodoroHome(unittest.TestCase):
             self.assertEqual(len(added), 1, 'Pomodoro is absent from the native menu')
             index = added[0]
             self.assertEqual(word(new[index - 1], offset), previous)
-            self.assertEqual(new[:index] + new[index + 1:], old)
+            new.pop(index)
+            index = next(i for i,row in enumerate(new) if word(row,offset)&0xffff==0x7110)
+            self.assertEqual(word(new[index-1],offset)&0xffff,0x5f8b)
+            if key==0x5e1e:self.assertEqual(word(new[index],12),5104*4+2)
+            new.pop(index)
+            index, = (i for i,r in enumerate(new) if word(r,offset)&0xffff==0x7130)
+            self.assertEqual(word(new[index+1],offset)&0xffff,0x5f96)
+            if key==0x5e1e:self.assertEqual(word(new[index],12),5107*4+2)
+            new.pop(index)
+            self.assertEqual(new,old)
         self.assertEqual(payload(self.image, 'Str ', LABEL).decode(), '\u2003\u2060Pomodoro\0')
+
+    def test_recent_pin_persists_independently_and_reset_removes_it(self):
+        before=DEFAULT | DISABLED | PIN | 0x80000000
+        m=PreferencesDisk(self.image,self.symbols,before)
+        self.assertEqual(m.call(0x193470,SETTINGS,0x7130),0)
+        m.call(0x156ef4,SETTINGS,0x7130,0x6000,0x60be)
+        self.assertEqual(m.read(PREFS+0xb34),before | 0x4000)
+        m.call(0xbbf1c,PREFS)
+        m.write(PREFS+0xb34,0)
+        m.call(0xaf698,PREFS)
+        self.assertEqual(m.call(0x193470,SETTINGS,0x7130),1)
+        m.call(0x190a4c,SETTINGS)
+        self.assertEqual(m.read(PREFS+0xb34),DEFAULT | DISABLED)
+        m,menu,settings=self.widgets(0x5f6e)
+        m.run(3996)
+        self.assertNotIn(0x7130,self.visible_keys(m,menu))
+        for pinned in (True,False):
+            m.call(0x156ef4,settings,0x7130,0x6000,0x602e if pinned else 0x602f)
+            m.run(3996)
+            self.assertEqual(0x7130 in self.visible_keys(m,menu),pinned)
+
+    def test_playing_next_pin_survives_save_load_and_reset_leaves_alarm(self):
+        m = PreferencesDisk(self.image, self.symbols, DEFAULT | DISABLED | PIN)
+        self.assertEqual(m.call(0x193470, SETTINGS, 0x7110), 0)
+        m.call(0x156ef4, SETTINGS, 0x7110, 0x6000, 0x60be)
+        self.assertEqual(m.read(PREFS+0xb34), DEFAULT | DISABLED | PIN | 0x80000000)
+        m.call(0xbbf1c, PREFS)
+        m.write(PREFS+0xb34,0)
+        m.call(0xaf698, PREFS)
+        self.assertEqual(m.call(0x193470, SETTINGS, 0x7110),1)
+        m.call(0x190a4c, SETTINGS)
+        self.assertEqual(m.read(PREFS+0xb34),DEFAULT | DISABLED)
+
+    def test_playing_next_pin_hidden_by_default_and_visible_after_search(self):
+        m, menu, settings = self.widgets(0x5f6e)
+        m.call(0x19351c, settings, 0x5f8b, 1)
+        for pinned in (False, True, False):
+            m.call(0x156ef4, settings, 0x7110, 0x6000, 0x602e if pinned else 0x602f)
+            self.assertEqual(m.run(3996),0xc0000002)
+            keys = self.visible_keys(m,menu)
+            self.assertEqual(0x7110 in keys,pinned)
+            if pinned:self.assertEqual(keys[keys.index(0x7110)-1],0x5f8b)
 
     def test_native_property_toggle_and_explicit_on_off_preserve_alarm(self):
         m = PreferencesDisk(self.image, self.symbols, DEFAULT | DISABLED)
@@ -84,13 +137,16 @@ class PomodoroHome(unittest.TestCase):
         self.assertTrue(m.notifications)
         self.assertTrue(all(n == (SETTINGS, 0x53747220, KEY) for n in m.notifications))
 
-    def widgets(self, view):
+    def widgets(self, view, *, stock_loop=False):
         from research_actions import VMWidgets, RENDERER, WIDGET_SETTINGS, APP
         # These four stock helpers query non-menu devices (accessories, alarm,
-        # games and playback). The complete visibility loop3996 and native
-        # helpers3993..3995, menu models and settings execute unchanged.
+        # games and playback). Compare the emitted and stock visibility
+        # loops with identical settings, menu resources and device stubs.
         image = bytearray(self.image)
         external = {n: make_record(n, b'\x43\x05') for n in (4001, 3997, 3998, 3999)}
+        if stock_loop:
+            from image import script_functions
+            external[3996] = script_functions(self.stock)[3996]
         extend_resources(image, {'TCmd': {0x2380: merge_scripts(image, external)}})
         image = bytes(image)
         m = VMWidgets(image)
@@ -134,6 +190,28 @@ class PomodoroHome(unittest.TestCase):
             self.assertEqual(bytes(m.cpu.mem_read(secondary, 4)).split(b'\0')[0], b'On' if pinned else b'Off')
             self.assertEqual(m.read(PREFS + 0xb34) & PIN, PIN if pinned else 0)
             self.assertEqual(m.run(4320, 0), 0xc0000002)
+
+    def test_home_visibility_retains_every_stock_renderer_argument_in_order(self):
+        from unicorn.arm_const import UC_ARM_REG_SP
+        def events(stock_loop):
+            m, _, _ = self.widgets(0x5f6e, stock_loop=stock_loop)
+            rows = []
+            def record():
+                rows.append((m.reg(1), m.reg(2), m.reg(3), m.read(m.cpu.reg_read(UC_ARM_REG_SP))))
+                return 0
+            m.hook(0x19ed58, record)
+            result = []
+            for mask in (0, 0xffffffff, DEFAULT, 0x55555555):
+                m.write(PREFS+0xb34, mask)
+                rows.clear()
+                self.assertEqual(m.run(3996), 0xc0000002)
+                result.append(list(rows))
+            return result
+        stock = events(True)
+        self.assertNotEqual(stock[0], stock[1])
+        for before, after in zip(stock, events(False)):
+            self.assertEqual(len(after), len(before)+3)
+            self.assertEqual([row for row in after if row[1] not in (KEY, 0x7110, 0x7130)], before)
 
     def test_full_native_main_menu_visibility_script_hides_and_shows_actual_row(self):
         m, menu, settings = self.widgets(0x5f6e)

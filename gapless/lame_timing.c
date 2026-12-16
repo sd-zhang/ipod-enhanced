@@ -113,7 +113,12 @@ int gapless_lame_timing(struct track_timing *timing, const unsigned char *frame,
         int header_in_delay = timing->delay == delay + samples_per_frame && database_count == count;
         int header_in_count = timing->delay == delay && database_count == count + samples_per_frame &&
                               be32(frame + xing) == 0x496e666f; /* Info */
-        if (timing->padding != padding || !(header_in_delay || header_in_count))
+        /* A shorter database window would suppress decoded music. Accept
+         * the file's whole tuple only after the same CRC check, even if
+         * the stale record disagrees on the cuts as well. Never shorten
+         * a database count except for the verified one-frame Info case. */
+        int cuts_music = timing->delay && database_count && database_count < count;
+        if (!cuts_music && (timing->padding != padding || !(header_in_delay || header_in_count)))
             return 0;
     }
     uint16_t expected_crc = ((uint16_t)lame[34] << 8) | lame[35];

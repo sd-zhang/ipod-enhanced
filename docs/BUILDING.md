@@ -37,6 +37,7 @@ The layered 4G build and tests use these untracked inputs:
 - The r35 archive and its artifacts, required by the r36 performance builder.
 - The r36 archive and its artifacts, required by the r37–r51 disc-heading builder.
 - The r50 archive, the pinned reference for the r51 tuning comparison.
+- The r51 archive and artifacts in `build/ipod4g-r51-attempt-05/` for the r52–r64 previews.
 
 A fresh clone needs the local fixture bundle in addition to the stock IPSW.
 The local migration manifest records the original copies and their hashes;
@@ -254,6 +255,24 @@ Choose a fresh output path. Builders refuse to overwrite existing evidence.
 .venv/bin/python clock_pomodoro/verify_release.py build/local/ipod4g-r51.ipsw
 ```
 
+For the local 4G previews, keep the released r51 package at the path in
+[release status](FIRMWARE_RELEASES.md). Use a new output path on each run.
+The shared builder defaults to r52. Pass `--revision 64` for the current preview.
+Use revisions 53 through 63 for earlier previews.
+
+```sh
+.venv/bin/python -B navigation_qol/r52_build.py --revision 64 --output build/local/ipod4g-r64.ipsw
+.venv/bin/python -B navigation_qol/verify_r52_package.py build/local/ipod4g-r64.ipsw --self-test
+.venv/bin/python -B clock_pomodoro/verify_release.py build/local/ipod4g-r64.ipsw
+```
+
+The preview package check rebuilds each overlay, limits each write to its assigned
+region, verifies the firmware envelope and tests rejection of modified bytes.
+It also compares USB task registration, power sensing, descriptor setup and
+selected mass-storage routines with the stock 3.1.1 image.
+The combined runner labels historical package checks `parent-*` because they
+pin r51 bytes. It runs the functional suites on the candidate.
+
 `verify_release.py` runs the native ARM, audio, UI and package tests and uses
 FFmpeg and LAME to generate audio fixtures. It writes per-suite logs and
 `verification.json` alongside the candidate and refuses to replace the receipt.
@@ -294,9 +313,11 @@ working tree, so its Git HEAD alone cannot reproduce that import. Current
 releases depend on the retained snapshots and pinned inputs listed above;
 original import manifests describe the initial copy, not today's source tree.
 
-For r37–r51 and r33–r35, use `verification.json`, `source-rebuild.json` and
-`independent-review.json` in the adjacent `.artifacts` directory. For r32, use
-`verification-final.json`. r36's successful receipt and frozen rebuild live at
+For 4G r37–r64 and 5.5G r33–r41, use `verification.json` and `source-rebuild.json`
+in the adjacent `.artifacts` directory. r55 through r64 also include
+`independent-review.json` comparing each with its predecessor and
+`candidate-patches.json` for the two local patch profiles. The published profiles stay pinned to their releases. For r32, use
+`verification-final.json`. The 4G r36 receipt and frozen rebuild live at
 `build/ipod4g-stock-performance-01/r36-attempt-02.artifacts/`; its canonical
 directory retains an earlier failed validator receipt. The archives are byte
 identical. [Release record](FIRMWARE_RELEASES.md)
@@ -357,7 +378,8 @@ formatting and type checks apply to `release_tools/`. Vendored files retain thei
 pinned bytes. Bandit records all severities: medium/high and untriaged low findings
 block. Reviewed low subprocess findings are limited to local build/test/Git calls
 with argument lists, no shell, and a trusted developer PATH. Noncryptographic RNG
-is accepted only in the four named deterministic emulator fixtures. Native
+is accepted only in the deterministic emulator fixtures listed in
+[`RANDOM_FIXTURES`](../release_tools/verify_repository.py). Native
 assertions are allowed in explicit test/contract scopes; optimized Python is
 rejected so those checks remain active. Public patch parsers have no assertion
 or hardcoded-secret exemption.

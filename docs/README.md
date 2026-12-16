@@ -23,13 +23,22 @@ contracts and installation assumptions are not interchangeable between models.
 
 | Reference | Contents |
 | --- | --- |
-| [4G navigation](../navigation_qol/README.md) | Actions, On-The-Go, Volume Limit, library filtering, disc headings and numeric scrolling, native queue/script performance, wheel recovery and highlighted-name scrolling. |
+| [4G navigation](../navigation_qol/README.md) | Recently Added, Actions, On-The-Go, Volume Limit, library filtering, disc headings and numeric scrolling, native queue/script performance, wheel recovery and highlighted-name scrolling. |
 | [4G alarms and LCD](../clock_pomodoro/ALARM_PATTERN.md) | Buzzer/light timing, preference behavior, Pomodoro timer delivery and LCD transaction protection. |
 | [4G playback](../comparisons/iPod_4G_Mono_vs_5_5G_Gapless.md) | Gapless backport, codec boundaries, ALAC packet repairs and release diagnostics. |
-| [5.5G navigation and performance](../targets/ipod55g/README.md) | Actions, disc metadata/rendering/scrolling, queue creation, script lookup, Clicker output choices and stock platform boundaries. |
+| [5.5G navigation and performance](../targets/ipod55g/README.md) | Recently Added, Actions, disc headings and scrolling, shared drawing routines, queue creation, script lookup, Clicker output choices and stock platform boundaries. |
 | [5.5G Clock, Pomodoro and alarms](../targets/ipod55g/CLOCK_NATIVE.md) | Native widgets, RTC/timers, Main Menu customization and backlight concurrency. |
 
 ## Performance work
+
+The [5.5G r41 replay](FIRMWARE_RELEASES.md#55g-r41) compares slide
+positions and drawing work when opening a song from an album or Songs.
+
+The [4G r64 comparison](FIRMWARE_RELEASES.md#current-monochrome-4g-candidate)
+covers opening Albums and Recently Added and selecting an album in each.
+
+The [r62 and r31 comparison](FIRMWARE_RELEASES.md#recently-added-and-main-menu-performance)
+covers Main Menu refresh, album navigation and the cost of opening Recently Added.
 
 Both targets skip redundant empty-index cleanup during queue creation and use
 checked implicit-global lookup shortcuts. The 5.5G additionally reuses safe

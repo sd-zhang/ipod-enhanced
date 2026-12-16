@@ -1,34 +1,22 @@
 # Firmware release status
 
-These are developer-preview releases. Use the [user guide](USER_GUIDE.md)
-for controls and [build guide](BUILDING.md) for reproduction and installation.
-Native ARM tests supply OS and hardware boundaries; they do not establish
-full-device reliability, rendering or timing. The user reports 4G r50 and
-5.5G r19 work after flashing; this is not an exhaustive hardware checklist.
-5.5G r20 has local validation only. The user flashed r21 and reports that it
-does not remove the gap it targeted; r21 is withdrawn.
-The user flashed 4G r51 and reports that it is good, again as an overall
-report. The user flashed 5.5G r25 and reports that it boots.
-Patches for 4G r51 and 5.5G r25 are published as release `r51-r25`; r50 and
-r19 remain published as `r50-r19`.
+The published [patches](../README.md#tested-compatibility) are 4G r51 and
+5.5G r25. The newer builds below are local previews. See the [controls](USER_GUIDE.md),
+[build instructions](BUILDING.md) and [device reports](KNOWN_ISSUES.md).
 
-| Target | Current candidate | About → Version | Local validation |
-| --- | --- | --- | --- |
-| Monochrome 4G, Apple 3.1.1 | r51, published; reported working | `3.1.1 / r51` | 75 suites, 459 counted tests; exact frozen rebuild. |
-| Monochrome 4G, Apple 3.1.1 | r50, published | `3.1.1 / r50` | 74 suites, 450 counted tests; exact frozen rebuild. |
-| Late-2006 5.5G, Apple 1.3 | r25, published; flashed, boots | `1.3 / r25` | 301 release checks; exact frozen rebuild. |
-| Late-2006 5.5G, Apple 1.3 | r24, flashed only as diagnostic d11 | `1.3 / r24` | 277 release checks; exact frozen rebuild; four clean changes of the reported album in the d11 log. |
-| Late-2006 5.5G, Apple 1.3 | r23, flashed only as diagnostic d09 | `1.3 / r23` | 269 release checks; exact frozen rebuild; six clean changes of the reported album in the d09 log. |
-| Late-2006 5.5G, Apple 1.3 | r22, not flashed | `1.3 / r22` | 251 release checks; exact frozen rebuild. |
-| Late-2006 5.5G, Apple 1.3 | r20, not flashed | `1.3 / r20` | 240 release checks; exact frozen rebuild. |
-| Late-2006 5.5G, Apple 1.3 | r21, withdrawn after flashing | `1.3 / r21` | 233 release checks; no effect on the reported gap. |
-| Late-2006 5.5G, Apple 1.3 | r19, published | `1.3 / r19` | 222 release checks; exact frozen rebuild. |
+| Target | Published | Current preview | Host validation | Device report |
+| --- | --- | --- | --- | --- |
+| Monochrome 4G | [r51](#published-monochrome-4g-release) | [3.1.1 / r64](#current-monochrome-4g-candidate) | 597 tests across 87 suites including 11 parent checks | r64 unflashed. A previous r59 installation was incomplete. |
+| Late-2006 5.5G | [r25](#55g-r25) | [1.3 / r41](#55g-r41) | 393 passed, one legacy test skipped | Substantial improvement reported. No device timings for r41. |
 
-These candidates retain the existing feature set and show the Enhanced revision
-inside the native About Version row. r51 adds two 4G performance shortcuts and
-r20 adds one for 5.5G queue building, and r22 keeps the 5.5G disk powered across a track's end when the next one is only partly in memory, and r23 stops the 5.5G read-ahead spending the cache on embedded cover art. Apple's firmware compatibility identifiers
-are unchanged. Hardware acceptance and outstanding observations are maintained
-in [Known issues](KNOWN_ISSUES.md).
+Both previews rebuilt exactly from frozen sources. Settings → About
+shows the revision. Apple's updater identifiers remain unchanged.
+Native tests supply the OS and hardware services.
+
+The user reported that 4G r50 and r51 and 5.5G r19 worked after flashing.
+5.5G r25 booted. The previous release, `r50-r19`, remains available.
+**5.5G r21 is withdrawn.** It passed 233 release checks, but the reported
+playback gap persisted on the device.
 
 **4G r44 and r45 remain withdrawn.** The r45 boot loop came from a boot-time
 Thumb call whose Apple ARM return could not switch back on ARMv4T. r44 shared
@@ -36,7 +24,160 @@ the defect. r46 corrected it, and the user confirmed r46 boots. Earlier tests
 using a newer emulator CPU model did not establish compatibility. Keep those
 archives as evidence, not installation candidates.
 
+## Recently Added and Main Menu performance
+
+4G r62 and 5.5G r31 put [Recently Added](USER_GUIDE.md#recently-added-on-both-local-previews)
+first in Music. Both use the same native album selection path as Albums.
+The optional Home shortcut defaults to Off. Opening Recently Added ranks
+albums by the newest dated song in each group. The result takes 728 bytes
+per device. Back, ordinary Albums, wheel input and playback do no ranking.
+
+Both builds shorten the script that refreshes Main Menu. The comparison
+uses the same ARM fixtures before and after the change. Counts include
+the native menu model on 5.5G. The 4G fixture supplies renderer calls.
+Compare each device against its own previous revision.
+
+| ARM instructions | 4G r61 | 4G r62 | 5.5G r30 | 5.5G r31 |
+| --- | ---: | ---: | ---: | ---: |
+| Main Menu, first refresh | 396,490 | 287,913 | 849,400 | 741,400 |
+| Main Menu, repeated refresh | 396,631 | 288,054 | 476,264 | 342,306 |
+| Visibility check outside Main Menu | 6,045 | 6,045 | 5,842 | 5,842 |
+| Music activation | 37,555 | 37,555 | 33,504 | 33,504 |
+| Ordinary Albums | 106,220 | 106,220 | 454,224 | 454,224 |
+| Album → Songs | 110,178 | 110,178 | 395,140 | 395,120 |
+| Back to Albums | 71,329 | 71,329 | 59,860 | 59,860 |
+
+The 4G album test uses three tracks. The 5.5G album test uses 1,200
+tracks in 120 albums with separate storage IDs and a materialized sort
+order. Opening Recently Added on that 5.5G fixture took 590,777 instructions.
+The r30 measurements below use different titles.
+
+The two `efficiency-review.json` receipts cover 26 comparisons on 4G and
+23 on 5.5G. Fourteen counts fell and 35 stayed the same. The unchanged
+paths include the sampled wheel movements, playlist cleanup and idle and
+running timer callbacks. Host counts exclude physical drive, display and
+input latency. Both builds still need [hardware checks](KNOWN_ISSUES.md).
+
 ## Current monochrome 4G candidate
+
+```text
+build/ipod4g-r64-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r64.ipsw
+SHA-256 c686b31966f53fc311fd6c42afa47b05ef42f2a2d55880b8c048b388c65c3a59
+OSOS SHA-256 a62dea51b994f5311ed22f09f31154bdbe22896c55734e62bcbc30e7d242aee9
+```
+
+r64 adds [End of Disc](USER_GUIDE.md#sleep-timer-on-both-previews) to
+the shared Sleep Timer picker. Native tests follow a handoff within a
+disc, the final audio drain and the stopped selection on the next disc.
+Both local patch profiles passed reconstruction and wrong-input checks.
+Three offline installer tests passed.
+
+The owner reported slower album browsing. On the same 1,200-song fixture,
+r61 and r63 had identical costs for Albums and Album → Songs. r64 avoids
+repeated comparisons of identical titles. The table uses 120 albums with
+separate title IDs for each song. These are ARM instruction counts with
+storage and display services supplied. Device timings remain unmeasured.
+
+| 4G transition | r63 | r64 |
+| --- | ---: | ---: |
+| Open Albums | 1,271,656 | 436,819 |
+| Open Recently Added | 1,403,311 | 562,727 |
+| Albums → Songs | 909,400 | 477,389 |
+| Recently Added → Songs | 873,845 | 474,936 |
+| Back to Albums | 71,329 | 71,329 |
+| Back to Recently Added | 76,218 | 76,218 |
+
+Recently Added made 1,320 title lookups, down from 2,280. With shared
+title IDs, both builds made 1,200. A separate 120-song singles test
+showed little change. Album rows, date ordering and song selections
+matched r63 across 48 paired synthetic libraries.
+
+### Earlier 4G preview checks
+
+The [navigation reference](../navigation_qol/README.md#4g-r52r64-previews)
+covers the implementation. Each build retained the 3,735,552-byte r51 OS
+size. Counts include 11 package suites for the pinned r51 parent. Frozen
+rebuilds matched the archive and 65 artifacts. Both regular and Rev A
+patches passed local reconstruction checks from r55 onward.
+
+| Revision | Suites | Tests | Frozen files | Coverage and changes |
+| --- | ---: | ---: | ---: | --- |
+| r63 | 87 | 593 | 251 | Full Track and Album labels. Album leaves three pixels before the next icon. Playback and timer code match r62. |
+| r62 | 87 | 593 | 251 | Recently Added selection, ordering, shortcut, Play, Hold and return position. Existing menu rows unchanged. |
+| r61 | 87 | 590 | 250 | Sleep Timer indicator and stopped selection after expiry. Sorted forward queues qualify for End of Album after validation. |
+| r60 | 87 | 588 | 250 | Fixed Playing Next title removes the time scan and saves 336 bytes. Menus and scripts match r59. |
+| r59 | 87 | 588 | 250 | Playing Next first, speaker icon, duplicate titles and last-row scrolling. [Partial installation reported](KNOWN_ISSUES.md#remaining-hardware-acceptance). |
+| r58 | 87 | 586 | 250 | Six result types, five bitmaps, 39 keys and 97 query prefixes. Independent comparison of 144 edits against 649 library entries. |
+| r57 | 86 | 565 | 248 | First Search paint, query field and ribbon at 38 positions and 97 prefixes. Startup RAM unchanged from r56. |
+| r56 | 85 | 557 | 246 | Horizontal keyboard and live results. With 4,096 matches typing read five titles instead of 512. Blank first screen reported. |
+| r55 | 84 | 545 | 244 | On-The-Go in all three artist sort orders, stale additions, nested shortcuts, allocation failure and return to Home. |
+| r54 | 83 | 539 | 243 | Saved sort order, queue shortcut, Clear Upcoming confirmation and stale Search index rejection. |
+| r53 | 82 | 531 | 242 | Search shortcut defaults off. Menu toggle, reload, reset, caption and Home checks. Startup RAM unchanged from r52. |
+| r52 | 82 | 529 | 242 | Queue copy integrity, playback timing, overlay bounds and USB routines. The final build fixes a queue edit race, highlight placement and stale Search results. |
+
+Startup clearing grew by 4,344 bytes over r51 in r52 and 4,864 bytes
+over r51 in r54. Subsequent increases were 32 bytes in r55, 1,444 in
+r56 and 552 in r58. In the r52 host fixture, copying 2,048 songs using
+the visible index took 1,011,846 ARM instructions. Cached predicates
+took 1,050,646 and cold predicates took 1,107,990. The host supplied
+storage and audio services.
+
+<details>
+<summary>Local archives and checksums, r52–r63</summary>
+
+```text
+build/ipod4g-r63-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r63.ipsw
+SHA-256 14e101c9957e841c681ddf7cd2903d11fd04e460da20d0589d69ccc196ae1fe4
+OSOS SHA-256 56d7547b6761a3a29fc6666e340c2f12fe2d13d168a1b11226d9f3d6564dc27a
+
+build/ipod4g-r62-attempt-09/iPod_4.3.1.1-gapless-navigation-complete-r62.ipsw
+SHA-256 6731b4e2a52d125a18fa23c6d84eb2e10d8c7b8215cf744a6eac261591372f11
+OSOS SHA-256 be32279ccbf316fccaf460ab24f8fb676b8b19ada3753accb020615d7dbad5f4
+
+build/ipod4g-r61-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r61.ipsw
+SHA-256 502678d449224f4662b07e3ba2fab030ec28aa230ebe94626d8d17bd14d18428
+OSOS SHA-256 b7ef92d1f8bb04b5ab53dc33e99a23c0613189094a2dfad234da52d656c4aa8d
+
+build/ipod4g-r60-attempt-02/iPod_4.3.1.1-gapless-navigation-complete-r60.ipsw
+SHA-256 eaeadce83e531f331e79eedeed1f954e89b367bade10d9c29362c17a1a7189de
+OSOS SHA-256 e2302c1cb384b8ce1e66ca9a1a75d8fe38376cefbca5c572cb504ad421fcf696
+
+build/ipod4g-r59-attempt-03/iPod_4.3.1.1-gapless-navigation-complete-r59.ipsw
+SHA-256 affd5592fd9673b24128206e2ac1fcc6a450853ff3e2af8bbb974a7e35affff5
+OSOS SHA-256 84ee8c60206dd7f63b50f3bf616cc26a2334aecf9a8e756be713a89f6b534deb
+
+build/ipod4g-r58-attempt-03/iPod_4.3.1.1-gapless-navigation-complete-r58.ipsw
+SHA-256 25a72990a5c317cff88f7e84a9b7a26d46a35f527b6942a78aef7e33bf8aade2
+OSOS SHA-256 b151e086fae7fa338e755ba13208373781c568d2e7766ccf7de339366a3ccf79
+
+build/ipod4g-r57-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r57.ipsw
+SHA-256 97c04bfc4d7c7ba2983645f732d4f5e5b28dda7e9980ca2f89cc6f5abc2db282
+OSOS SHA-256 d3adcc894ca96e38f21a5d1b0c97af1c87a1291e0235df2e3a60a287c98c4694
+
+build/ipod4g-r56-attempt-02/iPod_4.3.1.1-gapless-navigation-complete-r56.ipsw
+SHA-256 3e703fcea1c3fd5890d1e2a82225b06eb8c51b95a5cda55f70e6013ea6143156
+OSOS SHA-256 639961df9b54db97970ba5b41adc02fb9098685c9ea04e214582800efea888c9
+
+build/ipod4g-r55-attempt-02/iPod_4.3.1.1-gapless-navigation-complete-r55.ipsw
+SHA-256 eca50741d8f78246938c6a9763d830a5c643d996435eac153d684d3d241a4345
+OSOS SHA-256 f12e39d5c24bb04361f2472d963207b20b918a6314696a399c59e2fdc3b2f66a
+
+build/ipod4g-r54-attempt-02/iPod_4.3.1.1-gapless-navigation-complete-r54.ipsw
+SHA-256 1a818fe1984b8c4610a99af8b7e447fc3ab0cc42fe7b3195b990ae6e64e72b77
+OSOS SHA-256 efb08a52a113fb4871af0ecb77cf709be095776f3eedef109b696bf4c1e5a045
+
+build/ipod4g-r53-attempt-02/iPod_4.3.1.1-gapless-navigation-complete-r53.ipsw
+SHA-256 281ffeae967d60b499784285ab1d5a467b116ab3e8b092dac9db8ed9d283aeea
+OSOS SHA-256 43812615bb84780f5a6cc7a51df038d916c7bfcce920aca6540b6980639cc929
+
+build/ipod4g-r52-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r52.ipsw
+SHA-256 3918d76f4076804a934bf7cce6361204d050687fe7a2151ad51fe84765ddcc26
+OSOS SHA-256 e900c89ba11f2dccc478507412a2d90bd8e9a83f58d659d7985f9bf100a611a6
+```
+
+</details>
+
+### Published monochrome 4G release
 
 ```text
 build/ipod4g-r51-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r51.ipsw
@@ -111,6 +252,439 @@ contains `verification.json`, `source-rebuild.json`, `independent-review.json`,
 `source-integrity-audit.json` and `installer-offline-audit.json`.
 
 ## 5.5G candidate and diagnostics
+
+### 5.5G r41
+
+```text
+build/ipod55g-oemplus-r41-attempt-02/iPod_25.1.3-oemplus-r41.ipsw
+SHA-256 bc3c4398107ca5a951638ca105fd1cb2dcea66653c1d0d7ab0b8b90d24508ed0
+OSOS SHA-256 d3cebfaf3231799984dc5af6340ec2729939d8268c5ade49ecd57011ad3bd417
+```
+
+r41 keeps r40's queue changes. During a normal horizontal slide, an
+intervening window update now [draws the current position](../targets/ipod55g/README.md#shared-drawing-routines)
+on Apple's easing curve. The animation timer still handles progress and
+completion. The shared RAM copy routine also does less work per row.
+
+The user reported a substantial improvement with r41. Device timings for
+the pause before the slide and the slide itself remain unmeasured on r41.
+
+The host replay used the times of the draws in the [d21 recording](KNOWN_ISSUES.md#performance-and-playback-limits).
+Each opening gained an early 16-pixel step at an existing repaint. Later
+frames matched r40. Counts cover the sampled draws and native display
+callbacks with an idle display. They exclude playback setup and physical
+transfer time. The host supplied synchronization and hardware services.
+
+| Replay | r40 → r41 slide positions in pixels | r40 ARM instructions | r41 ARM instructions |
+| --- | --- | ---: | ---: |
+| Album | 0, 0, 82, 320 → 0, 16, 82, 320 | 90,417 | 53,642 |
+| Songs | 0, 0, 82, 138, 320 → 0, 16, 82, 138, 320 | 115,118 | 70,575 |
+
+Across 144 simulated updates, transfer ranges and wait counts matched
+r40. The pixel checks covered 1,204 timer frames, 1,204 repaints and 918
+copy layouts. Interleaving 3,684 screen repairs with 375 timer events
+preserved progress and completion across clock rollover.
+The first build advanced the slide but increased the work
+of that repaint. Use attempt 02 with the faster row copy.
+
+Only About changed among 2,257 resources. The logical OS grew by 592
+bytes, requiring one more 2,048-byte sector. The frozen IPSW and ELF
+matched. The local web patch reproduced the IPSW and rejected r40 as
+input. All 83 offline installer tests passed. Simulated upgrades from
+r38, r40 and d21 preserved the firmware suffix, recognized a repeat
+installation and rolled back successfully.
+
+### 5.5G r40
+
+```text
+build/ipod55g-oemplus-r40-attempt-03/iPod_25.1.3-oemplus-r40.ipsw
+SHA-256 1cfbb64643c991c5035461a09332fbfca0fc23b2a91a791806536fe2fa762701
+OSOS SHA-256 8fe3c3e21b6b7ac4f7e7c9fc4343766f8a3e7417908bcaa9a82f9982d161dbce
+```
+
+r40 includes r39 and reduces [queue construction and lookup work](../targets/ipod55g/README.md#r40-queue-copying-and-selection).
+The host comparison runs the filtered copy and selected-row lookup together.
+It includes the fixed-slot allocator, both queue listeners and the reverse
+index. The heap, locks and library data are supplied. Cold and warm refer
+to the query results on the entries. Mixed blocks model a fragmented pool.
+The same comparison against r38 gave identical baseline counts.
+
+| Copy and locate | r39 ARM instructions | r40 ARM instructions | Reduction |
+| --- | ---: | ---: | ---: |
+| 4,096 songs, cold, mixed blocks | 4,784,516 | 4,172,428 | 12.8% |
+| 1,024 songs, cold, ordered blocks | 1,020,488 | 849,393 | 16.8% |
+| 1,024 songs, warm, mixed blocks | 1,099,189 | 952,221 | 13.4% |
+| 16 album tracks from 1,024 entries, cold | 338,913 | 336,574 | 0.7% |
+| Same album, warm | 73,377 | 66,942 | 8.8% |
+
+Queue contents, selection, listener arguments and both index tables matched.
+The reverse index also mapped every row in a 65,535-entry shuffle.
+All 1,204 slide samples matched r39 at the same animation times. Only
+the About string changed among 2,257 resources. The logical image grew
+800 bytes and fits the same disk allocation. The frozen archive and ELF
+matched. The local web patch reproduced the IPSW and rejected r38 as input.
+All 82 offline installer tests passed. Disposable disks covered installation,
+repeat detection and rollback from r38 and d21.
+
+Attempt 01 added work to a cold album filter. Attempt 02 corrected it,
+but the staged tests looked for stock images under the staging directory.
+Attempt 03 reproduced the same IPSW and ELF from the repository. Use its
+receipts. See [the d21 recording](KNOWN_ISSUES.md#performance-and-playback-limits)
+for the separate playback and slide delays that still need device timing.
+
+### 5.5G r39
+
+```text
+build/ipod55g-oemplus-r39-attempt-01/iPod_25.1.3-oemplus-r39.ipsw
+SHA-256 40f30cd631ec84bf922b1f976891434e178bbeb78dddf6663ed88731c245ed38
+OSOS SHA-256 6d7e4b3ea41ebb5051cf8004f23dd6f99619d05d144fb11e6a66f9c010c24480
+```
+
+The [d21 capture](KNOWN_ISSUES.md#performance-and-playback-limits) counted
+1,775 and 2,210 list property deliveries during the two selection handlers.
+Further bursts of 297 and 372 occurred before animation. r39 keeps r38's
+queue and playback code and shortens the [list handler](../targets/ipod55g/README.md#shared-drawing-routines)
+when neither the primary nor the visibility binding can match the event.
+There is no recorder in r39.
+
+| Synthetic delivery, no matching IDs | r38 instructions | r39 instructions |
+| --- | ---: | ---: |
+| 33 broadcasts to 9 lists | 43,758 | 33,066 |
+| 31 broadcasts to 12 lists | 51,429 | 38,037 |
+
+With one matching ID per broadcast the same fixtures used 20.9% and
+23.2% fewer instructions. Matching IDs pay for the check before native
+delivery. With all 12 IDs matching, a synthetic broadcast took 6.2% more
+instructions. The log does not identify the device's actual mix of IDs.
+Device latency remains unverified.
+
+Across 69,376 cases covering all 16-bit IDs, r39 and r38 agreed on rejection
+or the first native action. Delivery matched across 242 combinations of
+local and remote tasks up to the task-send boundary. Popup pixels and
+1,204 sampled slide frames matched. The 72-byte helper fits within the
+existing OS allocation. Only the About string changed among 2,257 resources.
+The frozen rebuild reproduced the archive and ELF. The local web patch
+reproduced r39 from stock and rejected r38 as input. All 81 offline
+installer tests passed. Disposable disk tests verified installation,
+repeat detection and rollback from r38 and d21.
+
+### 5.5G r38
+
+```text
+build/ipod55g-oemplus-r38-attempt-01/iPod_25.1.3-oemplus-r38.ipsw
+SHA-256 69a4ebd60fdbe22af23b1ede64edb664bdcc2999118194a193899c8be87f7e38
+OSOS SHA-256 9a9eb92345a70d7180a293d834e154b3c65c66b596de7cf487c8e50e125355ce
+```
+
+r38 keeps r37's drawing changes and speeds up [playback queue creation](../targets/ipod55g/README.md#r38-playback-queue-construction)
+before Now Playing opens. It reads an existing sort table directly, skips a
+redundant position check on append and shortens listener dispatch. Each
+insertion still invalidates the sort indexes and sends the native event.
+
+| Native queue copy | r37 instructions | r38 instructions | Reduction |
+| --- | ---: | ---: | ---: |
+| 16 songs | 12,673 | 11,137 | 12.1% |
+| 256 songs, cached query results | 190,497 | 165,921 | 12.9% |
+| 2,048 songs | 1,617,953 | 1,421,345 | 12.2% |
+| 16-track album filtered from 2,048 songs | 725,569 | 661,041 | 8.9% |
+| Same album, cached query results | 194,817 | 130,289 | 33.1% |
+
+Both the database and query listeners ran. The album fixture selected track
+nine. Source selectors 1 and 6 gave identical counts. The cached runs
+evaluated the query once before measurement. The earlier query-only fixture
+fell from 1,482,785 to 1,327,137 instructions for 2,048 songs. The host
+supplied allocation, storage and database publication. These counts exclude
+decoding, rendering and device scheduling.
+
+Order, selected entry, records and callback arguments matched r37 across
+144 combinations of sort order, filters, allocation failure and query cache
+state. When a callback replaced the source order and populated a destination
+index, the next iteration used the new order and released the index once.
+All 1,204 sampled slide frames matched r37. The helpers add 432 bytes within
+the existing OS allocation. Only About changed among 2,257 resources.
+
+The frozen rebuild reproduced the archive and ELF exactly. The local web
+patch produced the same archive from stock and rejected r37 as input.
+All 79 offline installer tests passed. Disposable disk images verified
+backup, installation, readback, a read-only repeat and rollback from r37,
+d19 and d20. The installer verified r38 on the device. The user reported
+faster navigation in some lists and a persistent pause and choppy slide
+when opening a song.
+
+### 5.5G r37
+
+```text
+build/ipod55g-oemplus-r37-attempt-01/iPod_25.1.3-oemplus-r37.ipsw
+SHA-256 275895096d8dde6c8055887e04734a623cd583e69060465162e815eb65d34154
+OSOS SHA-256 e321cba8e9981e9ef7bbeab6ab2f1d94609ce49ae10fd5fdc6f6abc6e364df8b
+```
+
+r37 combines the listener lookup tested in d20 with
+[batched background fills](../targets/ipod55g/README.md#shared-drawing-routines).
+It has no recorder. A window update clears its dirty area before drawing
+the transition again. Suppressing that second draw in a host test left
+the cleared area blank, so r37 keeps both operations.
+
+| Work in a native ARM fixture | r36 instructions | r37 instructions |
+| --- | ---: | ---: |
+| Clear the 320 × 216 area below the title | 141,142 | 17,391 |
+| Clear and redraw that area at the start of a slide | 162,604 | 38,853 |
+| Deliver 71 property changes to six list widgets | 117,221 | 70,503 |
+
+The redraw includes the clear. The widget count and keys are synthetic.
+The host supplies the dirty region, surrounding widget hierarchy and
+hardware boundaries. The [device trace](KNOWN_ISSUES.md#performance-and-playback-limits)
+does not establish the speedup when opening a song.
+
+All 1,278 fill cases matched r36 in pixels and framebuffer access order.
+All 1,204 sampled slide frames matched in both directions. Delivery matched
+in 242 local and cross-task cases through the task-send boundary. Only
+the About revision changed among 2,257 resources. The two routines added
+336 bytes without increasing the allocated OS size. The archive and ELF
+rebuilt exactly. The local web patch test reproduced r37 from stock and
+rejected r36 as input. All 78 offline installer tests passed. Disposable
+disk tests verified installs from r36, d19 and d20, a repeat without a
+write and rollback to each.
+
+### 5.5G r36
+
+```text
+build/ipod55g-oemplus-r36-attempt-01/iPod_25.1.3-oemplus-r36.ipsw
+SHA-256 cc14214b6b6ae07be5ea8c1e039428ef8985c6a981d44c6625a74a5f4647a3ad
+OSOS SHA-256 e0aca07aeb82c0f6fcb79259c0ccd02090d44ea51a95c9702f745998e4786038
+```
+
+r36 speeds up [cached artwork and bitmap drawing](../targets/ipod55g/README.md#shared-drawing-routines).
+The native artwork loader, cache and playback logic are unchanged. The
+following measurements include the cached lookup and the native Draw widget
+with synthetic artwork at two horizontal positions.
+
+| Artwork view | X | r35 ARM instructions | r36 ARM instructions |
+| --- | ---: | ---: | ---: |
+| 100 × 100, combined with background | 8 | 37,608 | 12,943 |
+| 100 × 100, combined with background | 9 | 179,190 | 25,127 |
+| 200 × 200, combined with background | 60 | 144,112 | 48,147 |
+| 200 × 200, combined with background | 61 | 697,294 | 95,931 |
+| 200 × 200, direct copy | 60 | 115,303 | 13,764 |
+| 200 × 200, direct copy | 61 | 654,881 | 142,940 |
+
+All 450 artwork widget draws, 520 direct draws, 372 embedded bitmap
+placements and 1,204 transition frames matched r35 pixel for pixel.
+Of the embedded placements, 166 used fewer instructions and 206 were
+unchanged. The three label batches and three Quick Scroll samples retained
+their instruction counts. Some small or overlapping transfers needed up
+to 15 additional instructions to select the original loop. These host
+tests exclude disk latency, LCD transfer and device scheduling.
+
+The frozen rebuild reproduced the archive and ELF exactly. The web patcher
+recreated the candidate from stock and rejected r35 as input. The OSOS
+grew by one 2,048-byte sector. Only the About version string changed
+among the 2,257 resources.
+
+All 75 offline installer tests passed. Upgrades from stock, r19 and
+r25–r35 preserved the native firmware suffix. The private installer
+upgraded a disposable disk image from r35 to r36,
+verified the backup and readback, skipped a repeat write and restored the
+allocated r35 firmware on rollback. The partition map and sample music
+data stayed intact. A later device install verified r36. The user still
+reported [choppy transitions into Now Playing](KNOWN_ISSUES.md#performance-and-playback-limits).
+
+### 5.5G UI timing diagnostics
+
+d19 adds timing markers to r36. Its first device capture retained three
+Back transitions and lost the song selections when the UI buffer wrapped.
+d20 counts repeated list property events, doubles the UI buffer and tests
+a faster lookup in the shared widget dispatcher. Both builds are local
+diagnostics. The release package check rejects their extra hooks.
+
+The d20 frozen rebuild reproduced the archive and ELF. On the host, 268
+packaged feature tests and 24 alarm tests passed, one legacy test was
+skipped and the native memory arena matched stock. Disposable disk tests
+verified upgrades from d19 and r36, repeat detection and rollback to each.
+The effect on device timing is unverified.
+
+d21 is a local timing build based on r38. It caps incidental events per
+selection so later list activity cannot erase the last four song starts.
+It separates queue setup and copying, the playback call, the view request
+and slide progress. The recorder saves after three seconds paused. It
+stores no track names, song identifiers or media paths.
+
+The installer verified d21 on the device. Two identical reads of the log
+contained both [song openings](KNOWN_ISSUES.md#performance-and-playback-limits),
+with 474 UI records, six engine events and eight artwork events. None of
+the three buffers wrapped.
+
+The d21 archive and ELF rebuilt exactly. The host ran 274 feature tests
+and 24 alarm tests successfully, with one legacy skip and an unchanged
+native heap. A synthetic load retained all four song starts. At the same
+supplied deadlines, r38 and d21 drew identical frames. Recording added
+2.3–2.4% to the isolated animation instruction count. Physical display
+timing and overhead on the device remain unmeasured.
+
+### 5.5G r35
+
+```text
+build/ipod55g-oemplus-r35-attempt-01/iPod_25.1.3-oemplus-r35.ipsw
+SHA-256 966596debcca7b1794a7a94d83c973c2862db2a3fe4ce5e9333865734593afe7
+OSOS SHA-256 2e40a64bbafa425c8a52322add35d265952e9452fa93256417db19b17d8323ac
+```
+
+r35 accelerates [bitmap drawing and text](../targets/ipod55g/README.md#shared-drawing-routines).
+The native menu transition keeps its 300 ms curve. Its 11 sampled instruction
+counts and all 1,204 sampled framebuffers matched r34.
+
+| Emulated drawing sample | r34 ARM instructions | r35 ARM instructions |
+| --- | ---: | ---: |
+| Six main menu labels | 267,375 | 197,979 |
+| Six Settings labels | 231,958 | 170,128 |
+| Nine song titles | 594,848 | 443,079 |
+| Quick Scroll popup showing 10 | 1,461,704 | 309,949 |
+| Embedded 320 × 24 RGB565 bitmap | 21,312 | 2,720 |
+| Embedded 142 × 142 RGB565 bitmap | 60,892 | 7,106 |
+
+The text samples use cached black glyphs on a white background. The popup
+sample includes its translucent background and number. Across the 250 RGB565
+and 117 ARGB4444 resource IDs, all 372 tested draws matched r34 pixel for
+pixel. The wider images required a second placement. Of those draws, 204
+used fewer instructions and 168 were unchanged. Additional tests covered
+262,144 blended pixels, 400 clipped bitmap placements and 1,800 randomized
+glyph samples. These measurements exclude LCD transfer and scheduling.
+
+The local patch reproduced the candidate from stock and rejected r34 as
+an input. All 74 offline installer tests passed. Upgrades from stock, r19
+and r25–r34 preserved the native firmware suffix. A repeat install required
+no writes and each rollback restored the previous firmware content.
+
+### 5.5G r34
+
+```text
+build/ipod55g-oemplus-r34-attempt-01/iPod_25.1.3-oemplus-r34.ipsw
+SHA-256 15f6a1a83b91cdb23f401d52ea4cb22608baa9216a7ca53d207307e261770938
+OSOS SHA-256 a71ad3e5abf3cd136ef291fb8e6ab97e88afd54dbd2d762ac4dfa552f3aeb4cb
+```
+
+r34 speeds up [shared drawing routines](../targets/ipod55g/README.md#shared-drawing-routines).
+The only resource content change from r33 is the About version. The native
+timer, easing and compositor are unchanged.
+
+| Emulated drawing sample | r33 ARM instructions | r34 ARM instructions |
+| --- | ---: | ---: |
+| Slide midpoint below the title bar | 204,601 | 24,533 |
+| Six main menu labels | 389,567 | 267,375 |
+| Six Settings labels | 339,994 | 231,958 |
+| Nine song titles | 872,971 | 594,848 |
+| Quick Scroll popup showing 10 | 1,765,406 | 1,461,704 |
+
+Label samples measure cached text with the same stock font and style.
+The slide comparison sampled each millisecond of the 300 ms curve in
+both directions, with and without the title bar. All 1,204 framebuffers
+matched r33. Checks also matched 6,750 row copies, 1,600 clipped rectangle
+copies, 1,500 randomized two-row glyph samples, all RGB565 inputs and all
+65,536 combinations of alpha and opacity. Physical frame rate remains
+unmeasured.
+
+The local patch reproduced the IPSW and rejected a different stock model.
+All 73 offline installer tests passed. Upgrades from stock, r19 and r25–r33
+preserved the native firmware suffix. Repeating the install made no writes,
+and each downgrade restored the original firmware content.
+
+### Earlier 5.5G preview checks
+
+All r26–r40 archives rebuilt exactly. Counts exclude one legacy read-ahead
+test per build. Each run includes 24 alarm tests and a memory arena check.
+The [timing diagnostics](#55g-ui-timing-diagnostics) have separate receipts.
+
+| Revision | Passed | Coverage and observations |
+| --- | ---: | --- |
+| [r40](#55g-r40) | 389 | Queue copying and selected-entry lookup |
+| [r39](#55g-r39) | 383 | List property dispatch |
+| [r38](#55g-r38) | 379 | Installation verified. Some lists felt faster but song selection still stuttered. |
+| [r37](#55g-r37) | 375 | Background clearing and widget notifications |
+| [r36](#55g-r36) | 370 | Installation verified. Cached cover drawing and shifted copies. |
+| [r35](#55g-r35) | 364 | Glyphs and bitmap blending. Improved responsiveness reported. |
+| [r34](#55g-r34) | 356 | Screen copies and glyph drawing. Faster navigation reported. |
+| r33 | 348 | End of Disc, multi-digit and missing disc numbers, album changes, skips, Shuffle, queue end and stopped selection. The eight earlier picker rows and scripts match r32. |
+| r32 | 345 | Full Track and Album labels, timed minutes restored. Scripts match r31. About is the only changed resource. |
+| r31 | 344 | Recently Added first and last rows, stale IDs, Music and Home entry points, Play, On-The-Go, Back and persistence. |
+| [r30](#55g-r30) | 337 | Opening Albums and selecting an album |
+| r29 | 331 | Sleep indicator and stopped selection of the next song. A finished queue clears with Repeat off. |
+| r28 | 328 | Playing Next refreshes the row count and uses a fixed title. Both timer pickers gain End of Track and End of Album. Indicator and wake problems reported. |
+| r27 | 320 | [Playing Next](../targets/ipod55g/README.md#playing-next-and-shortcut-selection), Browse Album selection, backlight and Pomodoro. Playing Next opened blank on hardware. |
+| r26 | 308 | [On-The-Go edits](../targets/ipod55g/README.md#actual-queue-on-the-go-contracts) recheck the playing entry after an index rebuild, including duplicate tracks. Cached Actions entry fell from 210 to 170 host instructions. |
+
+The r25 read-ahead and disk hold logic stayed in place. The OS grew by
+6,144 bytes in r27 and 4,096 in r28. Local patches reproduced the r26–r33
+archives. Offline upgrade and rollback tests for r31–r33 covered stock,
+r19 and every build from r25 to the preceding revision.
+
+<details>
+<summary>Local archives and checksums, r31–r33</summary>
+
+```text
+build/ipod55g-oemplus-r33-attempt-01/iPod_25.1.3-oemplus-r33.ipsw
+SHA-256 5acbc921bd6f33beb9e6be114e45073677243267c8ab2a5891b9f74ccba8db61
+OSOS SHA-256 0690263193d9923a6b515935a48a47c4e00b27b27a7f72d6c50fe0223934a81b
+
+build/ipod55g-oemplus-r32-attempt-01/iPod_25.1.3-oemplus-r32.ipsw
+SHA-256 a610f70848adfce492b1147169ea7783ae42439f31a24a48dcc0f72f010995ca
+OSOS SHA-256 67f274179fd00d9d1e7f19ef745c87373c688369240ca62b58240ef9d5d20bfb
+
+build/ipod55g-oemplus-r31-attempt-09/iPod_25.1.3-oemplus-r31.ipsw
+SHA-256 f74938592612fe8da4813da4c8106afa0283e22c7dcb0b33f82a475d1201ed57
+OSOS SHA-256 391e3e90c35d09a2c1c9380d629bd49c0de4bef9ef42b47f94d7b4d0dca7a023
+```
+
+</details>
+
+<details>
+<summary>Local archives and checksums, r26–r29</summary>
+
+```text
+build/ipod55g-oemplus-r29-attempt-02/iPod_25.1.3-oemplus-r29.ipsw
+SHA-256 2ebe8d4655cba69805437a9459368edb4eb142b78adcaba65d6a960028a4a9cb
+OSOS SHA-256 8ba7325bee1c2e6a763c66bb6f2e67a8d2af09a0a678be4fe91bfe1f5abed701
+
+build/ipod55g-oemplus-r28-attempt-01/iPod_25.1.3-oemplus-r28.ipsw
+SHA-256 478f3fc13c41d76733ede50a3dcd8da3b9615fc4b45e06d4081ec364670dca43
+OSOS SHA-256 75dc1344f20b17f7d5bbe878e60656b376e5ad096598cfe3c26bae5b13898d4d
+
+build/ipod55g-oemplus-r27-attempt-01/iPod_25.1.3-oemplus-r27.ipsw
+SHA-256 8d3b732a2b68f01add29f1f006d57f76555b71cdc6d3becc828758e16fe3320d
+OSOS SHA-256 4c60c0253b4b300a163d19def67a45454c1b65ae477390ce2a5cab2aebf4313a
+
+build/ipod55g-oemplus-r26-attempt-03/iPod_25.1.3-oemplus-r26.ipsw
+SHA-256 62c1b389b0b6f98266721e9756665067acd47daeb3d59f57ec609ef97ea4d6b7
+OSOS SHA-256 bb70ee4328756156846f891f28c621f74f9adb76a68e589a5e9e73959508d165
+```
+
+</details>
+
+### 5.5G r30
+
+```text
+build/ipod55g-oemplus-r30-attempt-02/iPod_25.1.3-oemplus-r30.ipsw
+SHA-256 59f6764c3c3e0bdf2481acabd5270ddb58b9c7f4fe7286d91ea3baf6ed2bacfb
+OSOS SHA-256 6ae1fb347b0f6bdaee8bb48deb075e4327852bca07589943cc6804abdbf8974f
+```
+
+r30 reduces repeated title comparisons when opening Albums and when
+selecting an album. Use attempt 02 for both changes. Attempt 01 tested
+only the second transition. The published patch remains r25.
+
+The same 1,200-track fixture with 120 mixed-language album titles ran
+the native menu scripts on both packages. The figures count ARM
+instructions through activation. The playlist was already sorted and
+storage and display services were supplied.
+
+| Transition | r29 | r30 |
+| --- | ---: | ---: |
+| Music → Albums | 1,139,320 | 468,725 |
+| Album → Songs, separate storage IDs | 557,813 | 379,283 |
+| Album → Songs, shared storage IDs | 557,813 | 217,391 |
+
+The selected tracks and order matched stock. The OS grew by 2,048 bytes.
+Local checks cover patch reconstruction, wrong-input rejection and offline
+installer round trips including r29. Hardware timing remains unmeasured.
 
 ### 5.5G r25
 
