@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_attribution import attributed
 from check_repository import CREDENTIAL, PERSONAL_PATH, check_repository, git, public_path
 
 
@@ -16,6 +17,10 @@ def history_failures(root: Path, commit: str) -> list[str]:
     failures = []
     seen = set()
     for revision in git(root, "rev-list", commit).decode().splitlines():
+        metadata = git(root, "show", "-s", "--format=%an <%ae>%n%cn <%ce>%n%B", revision)
+        author, committer, message = metadata.split(b"\n", 2)
+        if attributed(message, author, committer):
+            failures.append("automated attribution in commit " + revision[:12])
         for entry in git(root, "ls-tree", "-r", "-l", "-z", revision).split(b"\0"):
             if not entry:
                 continue

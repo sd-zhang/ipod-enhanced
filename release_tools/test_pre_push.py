@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+from check_attribution import attributed
 from install_hooks import install
 
 HERE = Path(__file__).resolve().parent
@@ -23,8 +25,11 @@ class PushBoundaryTests(unittest.TestCase):
         self.git("config", "user.email", "test@example.invalid")
         self.write(".gitignore", ".venv/\nbuild/\n")
         self.write("README.md", "# Public source\n")
-        self.write(".pre-commit-config.yaml", "repos: []\n")
-        for name in ("pre_push.py", "check_repository.py"):
+        config = yaml.safe_load((HERE.parent / ".pre-commit-config.yaml").read_text())
+        hooks = config["repos"][0]["hooks"]
+        config["repos"][0]["hooks"] = [h for h in hooks if "commit-msg" in h["stages"]]
+        self.write(".pre-commit-config.yaml", yaml.safe_dump(config))
+        for name in ("pre_push.py", "check_repository.py", "check_attribution.py"):
             self.write("release_tools/" + name, (HERE / name).read_text())
         # Record entry to the expensive verifier; preflight must reject first.
         self.write(
@@ -64,6 +69,42 @@ class PushBoundaryTests(unittest.TestCase):
         result = self.push()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.root / "build/verifier-ran").exists())
+
+    def test_message_hook_checks_credits_but_keeps_human_coauthors(self):
+        before = self.git("rev-parse", "HEAD").stdout
+        for credit in (
+            "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>",
+            "co-authored-by: Assistant <noreply@openai.com>",
+            "🤖 Generated with [Claude Code](https://example.invalid)",
+        ):
+            result = self.git("commit", "--allow-empty", "-m", "Example", "-m", credit, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("automated attribution", result.stdout + result.stderr)
+            self.assertEqual(self.git("rev-parse", "HEAD").stdout, before)
+        message = "Discuss cursor position\n\nCo-authored-by: Claude Smith <pat@example.invalid>"
+        self.git("commit", "--allow-empty", "-m", message)
+        self.assertEqual(self.git("show", "-s", "--format=%B").stdout.strip(), message)
+
+    def test_author_and_committer_are_checked(self):
+        identity = "Claude <noreply@anthropic.com>"
+        self.assertTrue(attributed(b"Example", b"Test", identity.encode()))
+        result = self.git(
+            "commit", "--allow-empty", "--author", identity, "-m", "Test", check=False
+        )
+        self.assertIn("automated attribution", result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_push_finds_credits_in_an_imported_parent(self):
+        tree = self.git("rev-parse", "HEAD^{tree}").stdout.strip()
+        message = "Imported\n\nCo-authored-by: Assistant <noreply@anthropic.com>"
+        old = self.git("commit-tree", tree, "-p", "HEAD", "-m", message).stdout.strip()
+        self.git("merge", "--ff-only", old)
+        self.git("commit", "--allow-empty", "-m", "Ordinary child")
+        result = self.push()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("automated attribution in commit " + old[:12], result.stderr)
+        self.assertNotIn("noreply@", result.stderr)
+        self.assertFalse((self.root / "build/verifier-ran").exists())
 
     def test_dirty_original_tree_is_rejected_before_any_stash(self):
         self.write("README.md", "# Unstaged change\n")

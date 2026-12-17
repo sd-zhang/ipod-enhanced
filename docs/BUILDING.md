@@ -328,7 +328,7 @@ development diagnostics. Current release builders do not enable it. See
 
 ## Pre-push checks
 
-This repository owns its pre-commit and pre-push rules in
+This repository owns its pre-commit, commit-msg and pre-push rules in
 [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), with tool pins in
 [`requirements-dev.txt`](../requirements-dev.txt). They adapt TREX's publication,
 branch, documentation and verification rules to these native firmware fixtures;
@@ -391,8 +391,14 @@ committing, the direct pre-push hook checks the original worktree before any
 temporary stash, validates outgoing refs and scans their complete history. It
 rejects protected main/master destinations and commits other than the checked-out
 commit, then runs the full verifier with `--require-clean`. It must not be bypassed.
-Use `install_hooks.py` to install both hooks; installing pre-commit's own pre-push
-wrapper directly would omit these checks. Dependency auditing needs network access. Browser-engine
+Run `install_hooks.py` after updating an older checkout to install all three
+hooks. Installing pre-commit's own pre-push wrapper would omit the direct checks.
+The commit-msg hook rejects known assistant identities, co-author credits
+and generated-by lines. Pre-push checks the same metadata in every reachable
+commit, including imported commits. Both checks report the problem without
+editing messages. They do not identify how code was written.
+
+Dependency auditing needs network access. Browser-engine
 tests and native firmware release checks remain the separate release gates above.
 
 Confirm that published package hashes and their frozen artifacts remain

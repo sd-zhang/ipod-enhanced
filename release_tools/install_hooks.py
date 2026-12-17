@@ -1,4 +1,4 @@
-"""Install pre-commit and a direct pre-push guard without hiding dirty files."""
+"""Install pre-commit, commit-msg and the direct pre-push guard."""
 
 import subprocess
 from pathlib import Path
@@ -29,6 +29,8 @@ def install(root: Path) -> None:
             "install",
             "--hook-type",
             "pre-commit",
+            "--hook-type",
+            "commit-msg",
         ],
         cwd=root,
         check=True,
