@@ -189,7 +189,7 @@ class Search(unittest.TestCase):
         turn(m, 1)
         action(m, 51)
         # r58 rechecks the two hits without revisiting the rejected tail.
-        self.assertEqual(calls, [1, 3] if self.image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0') else [1, 3]+[2]*20)
+        self.assertEqual(calls, [1, 3] if self.image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else [1, 3]+[2]*20)
         self.assertEqual(item(m, 1), 'AB - AB')
         action(m, 67)
         self.assertEqual(item(m, 1), 'Searching...')

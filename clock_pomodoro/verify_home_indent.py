@@ -123,7 +123,7 @@ class HomeIndent(unittest.TestCase):
             expected = [key, 0x2604]
             if queue_pin(self.image):
                 expected.insert(1, QUEUE_KEY)
-                queue_name = 'Playing Next' if self.image[0x766b8:0x766bc] in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0') else 'Playing Queue'
+                queue_name = 'Playing Next' if self.image[0x766b8:0x766bc] in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else 'Playing Queue'
                 self.assertEqual(ui.caption(rows[index+1]), label.replace('Search', queue_name))
             self.assertEqual([word(r, field) for r in rows[index:index+len(expected)]], expected)
             self.assertEqual(ui.caption(rows[index]), label)

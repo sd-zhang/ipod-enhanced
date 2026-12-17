@@ -28,7 +28,7 @@ EXPECTED = {
 
 
 def choose(m, mode):
-    if m.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+    if m.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
         m.write(DB + 0xb34, mode << 27)
     else:
         m.write(MODE, mode)
@@ -86,7 +86,7 @@ def play(m, row):
         assert m.reg(1) == dest
         queue.append(m.reg(0))
         m.cpu.mem_write(header + 0x2e, struct.pack('<H', len(queue)))
-        return 0
+        return queue[-1]
 
     m.hook(0x6e400, lambda: (queue if m.reg(0) == dest else m.wrappers)[m.reg(3)])
     m.hook(0x9d92c, lambda: m.write(m.reg(1), dest) or 0)

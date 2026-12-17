@@ -47,7 +47,7 @@ ipod55g_cached_match:
 .Lcached:
     ldrb    r0, [r1, #0x1c]
     cmp     r0, #1
-    movne   r0, #0
+    bne     ipod55g_album_miss
     bx      lr
 .ltorg
 .size ipod55g_cached_match, .-ipod55g_cached_match

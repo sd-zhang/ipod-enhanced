@@ -50,7 +50,7 @@ int queue_create(u8 *query, u8 **out) {
 /* Stock 0x4bc64 and 0x48878 use the same source indexed by 0x79418,
  * direction and cached predicate. Only Shuffle Songs and Music Quiz have
  * extra copy filters. Reuse the visible array for ordinary explicit rows.
- * Every clone still uses the complete 4G invalidation and listener paths.
+ * Every clone still runs Apple's insertion and cache invalidation paths.
  */
 u8 *queue_copy(u8 *query, u8 *source, u32 sort, u32 reverse, u8 *dest, u32 row) {
     u8 *old = PTR(query, 0x44);
@@ -76,7 +76,14 @@ u8 *queue_copy(u8 *query, u8 *source, u32 sort, u32 reverse, u8 *dest, u32 row) 
                 if (PTR(query, 0xaac) != (u8 *)index || !index[i] ||
                     PTR(index[i], 0) != source || !PTR(index[i], 0x20))
                     break;
+#ifdef R65
+                /* A failed append makes this queue unusable. Avoid retrying
+                 * the allocator on every remaining row of a long list. */
+                if (!CLONE(index[i], dest, 0, 0))
+                    break;
+#else
                 CLONE(index[i], dest, 0, 0);
+#endif
             }
             if (i == size && count(dest) == size && WORD(query, 0xab0) == size &&
                 PTR(query, 0xaac) == (u8 *)index && index[checked_row] == requested && track) {

@@ -251,7 +251,7 @@ void discs_fast_visibility(void *list, u32 visible)
     NATIVE(0x23b694, void (*)(void *, u32))(list, visible);
 }
 
-u32 discs_fast_event(void *list, void *event)
+u32 discs_fast_active_event(void *list, void *event)
 {
     if (disc_gesture(list) && event) {
         u32 kind = WORD(event, 4);

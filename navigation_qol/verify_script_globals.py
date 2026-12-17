@@ -82,17 +82,17 @@ class ScriptGlobals(unittest.TestCase):
         self.assertEqual(before,self.reference[0x949d0:0x94bd0])
         expected=directory(self.reference)['TCmd'][1][0x2380]
         revision=self.image[0x766b8:0x766bc]
-        if revision in (b'r52\0',b'r53\0',b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if revision in (b'r52\0',b'r53\0',b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             from r52_resources import extend
-            expected=extend(expected,disc=revision==b'r64\0',recent=revision in (b'r62\0', b'r63\0', b'r64\0'),search_pin=revision in (b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'),
-                            revised=revision in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'), nested=revision in (b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'),
-                            strip=revision in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'), editor=revision in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'),
-                            mixed=revision in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'))
+            expected=extend(expected,disc=revision in (b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'),recent=revision in (b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'),search_pin=revision in (b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'),
+                            revised=revision in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'), nested=revision in (b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'),
+                            strip=revision in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'), editor=revision in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'),
+                            mixed=revision in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'))
         self.assertEqual(directory(self.image)['TCmd'][1][0x2380],expected)
 
     def test_all_declared_atoms_boundary_tags_flags_abi_and_ram(self):
         reference=self.reference
-        if self.image[0x766b8:0x766bc] in (b'r52\0',b'r53\0',b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] in (b'r52\0',b'r53\0',b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             # Compare lookup algorithms on the *same* extended atom table.
             reference=bytearray(self.image)
             struct.pack_into('<I',reference,0x94a9c,0xe59f210c)

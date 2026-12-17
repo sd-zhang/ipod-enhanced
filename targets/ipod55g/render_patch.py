@@ -25,6 +25,7 @@ CONTRACTS = (
     (0x21ae14, 0x21ae74, '8989db0bf95f468ea70ef1c31b827599622d353a78c65dfafac2cf5ecbd7bb95'),
     # Listener dispatch, linked iterator, vector access and opaque fill.
     (0x14a29c, 0x14a41c, '42f6475225a268c8adae72de9aeb97bda9dc988b39752bf0357f56c6edbe30f4'),
+    (0x21e750, 0x21e760, '92d18bb496318e3ac0d9762e195108a03b9285bdfe7e866a371bcacaa14ee6dc'),
     (0x17cacc, 0x17ce14, 'da4a68a455582c2652b6455c550b0b975c5db64e59ef461a0dca0f46287a4551'),
     (0x253020, 0x253038, '7cdc664c445a7de7b0dd549bfe15b435e55c53531a0adf145dd2d7b7ecfcde9e'),
     (0x255e6c, 0x255e84, 'bdf01c062bbb0e75d6c7fcce656144d799b1a7bd092f37439877f6e3aaa54f88'),
@@ -39,6 +40,7 @@ CONTRACTS = (
     (0xc54f8, 0xc5dd8, 'fb7c4f2f8b2382ef42b1c3a61c12a4c09427e3e577fae1d80e65295e98e26d9f'),
     (0x11e60c, 0x11e62c, '5daa798bc780c5ba60fa377eb6cfcd264555031c0ddcc9eadd3dba77a11a4a23'),
     # Packed glyph loop, coverage lookup and blend.
+    (0x109758, 0x109844, '1294fc6ba1af0b7727498f796f05feee0831e680cec45967583dd825e5b8d47e'),
     (0x109900, 0x109e88, '6a6b594d018c58b9f737e351b1d2e086ea70bef71057962a1adb9651e3504577'),
     (0x4f3eb4, 0x4f3ed4, '0e3e53d0fb00467e70be7087048bcb71ecc5399223ad5e13fff8b2d4fd02734e'),
     (0xca7c8, 0xca884, '3b5007000cc1abe082441ed89584663a7a36c5d76a2c142a4515d9b88224415d'),
@@ -77,14 +79,18 @@ def apply(image, symbols):
     }
     for at, name in ((0x23b704, 'ipod55g_list_event'),
                      (0x202f80, 'ipod55g_slide_repaint'),
+                     (0x14a2f8, 'ipod55g_listener_start'),
+                     (0x14a370, 'ipod55g_dispatch_cell'),
                      (0x14a378, 'ipod55g_listener_next'), (0x121200, 'ipod55g_fill'),
+                     (0x11d990, 'ipod55g_single_column'),
+                     (0x109840, 'ipod55g_black_text'),
                      (0x11db34, 'ipod55g_copy_rect'), (0x109e2c, 'ipod55g_glyph_pair'),
                      (0x116768, 'ipod55g_blend_bitmap'), (0x11db30, 'ipod55g_copy_shifted'),
                      (0xc5884, 'ipod55g_cover_and'), (0xc5abc, 'ipod55g_cover_and_shifted')):
         target = symbols[name]
         if not TEXT <= target < symbols['__extension_end']:
             raise ValueError(f'invalid render target {name}')
-        opcode = branch(at, target, link=at in (0x14a378, 0x202f80))
+        opcode = branch(at, target, link=at in (0x14a2f8, 0x14a378, 0x202f80))
         if at == 0x109e2c:
             opcode = (opcode & 0x0fffffff) | 0x80000000  # Preserve BHI for the odd tail.
         elif at == 0x11db30:

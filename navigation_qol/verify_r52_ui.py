@@ -25,7 +25,7 @@ def screen(m):
 
 class Interface(unittest.TestCase):
     def test_recent_albums_open_stock_songs_and_return_to_the_same_list(self):
-        if self.image[0x766b8:0x766bc] not in (b'r62\0', b'r63\0', b'r64\0'): self.skipTest('introduced in r62')
+        if self.image[0x766b8:0x766bc] not in (b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'): self.skipTest('introduced in r62')
         from verify_r54 import action, select, RENDERER, LIST, MODEL
         for parent in (1882,2072):
             m=playback_machine(self.image,parent)
@@ -73,7 +73,7 @@ class Interface(unittest.TestCase):
             self.assertEqual(screen(m),parent)
 
     def test_recent_album_limit_ties_and_aliases(self):
-        if self.image[0x766b8:0x766bc] not in (b'r62\0', b'r63\0', b'r64\0'): self.skipTest('introduced in r62')
+        if self.image[0x766b8:0x766bc] not in (b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'): self.skipTest('introduced in r62')
         from native_fixture import Library
         from verify_r54 import action, select, RENDERER, LIST
         rows=[('A',False),('A',False)]+[(f'B{i:02}',False) for i in range(65)]
@@ -112,7 +112,7 @@ class Interface(unittest.TestCase):
         self.assertEqual(action(m,75),0)
 
     def test_recent_checks_only_winning_alias_and_recovers_from_blank_titles(self):
-        if self.image[0x766b8:0x766bc] != b'r64\0':
+        if self.image[0x766b8:0x766bc] not in (b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.skipTest('r64 date scan')
         from native_fixture import Library
         from verify_r54 import action, select, RENDERER, LIST
@@ -143,7 +143,7 @@ class Interface(unittest.TestCase):
     def test_sleep_choices_keep_native_off_and_show_active_stop(self):
         import verify_sleep
         choices = [(1,2582,0x6228,b'Track'),(2,2583,0x6229,b'Album')]
-        if self.image[0x766b8:0x766bc] == b'r64\0':
+        if self.image[0x766b8:0x766bc] in (b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             choices.append((3,2599,0x6236,b'Disc'))
         for mode,atom,key,label in choices:
             m = verify_sleep.machine(self.image)
@@ -243,13 +243,13 @@ class Interface(unittest.TestCase):
                     self.hook(0x39b2c, lambda: 0)
                     self.hook(0x9100c, lambda: 0)
                 return super().call(pc, *args)
-        revised = self.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0')
+        revised = self.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
         views = [(SONG, 5), (ALBUM, 4), (PLAYLIST_MENU, 3), (EDIT, 3),
                  (ORDER, 3), (QUEUE, 1 if revised else 0),
-                 (SEARCH, 6 if self.image[0x766b8:0x766bc] in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0') else 1 if revised else 37)]
+                 (SEARCH, 6 if self.image[0x766b8:0x766bc] in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else 1 if revised else 37)]
         if revised:
             views.append((0x621c, 2))
-        if self.image[0x766b8:0x766bc] in (b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] in (b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             views.append((0x6250,0))
         for view, n in views:
             with self.subTest(view=view):
@@ -337,12 +337,12 @@ class Interface(unittest.TestCase):
         m.hook(0x64a48,lambda:renderer)
         m.hook(0x76374,lambda:3)
         self.assertEqual(m.call(0x22fd4+m.read(0x23024),model,0x53747220,0x3367,OUT),1)
-        if self.image[0x766b8:0x766bc] in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.assertEqual(bytes(m.cpu.mem_read(m.read(OUT),5)),b'Beta\0')
         else:
             self.assertEqual(bytes(m.cpu.mem_read(m.read(OUT),7)),b'> Beta\0')
         self.assertEqual(m.call(0x26294+m.read(0x262e4),UI,0x53747220,0x6232,OUT),1)
-        expected=b'Playing Next\0' if self.image[0x766b8:0x766bc] in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0') else b'+3 / 3 min\0'
+        expected=b'Playing Next\0' if self.image[0x766b8:0x766bc] in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else b'+3 / 3 min\0'
         self.assertEqual(bytes(m.cpu.mem_read(m.read(OUT),len(expected))),expected)
         self.assertEqual(m.call(m.read(0x1e0068),UI,(-43)&0xffffffff),1)
         before=ordered(m)
@@ -352,7 +352,7 @@ class Interface(unittest.TestCase):
         self.assertEqual(ordered(m),before)
 
     def test_speaker_uses_native_song_bitmap_for_the_live_occurrence(self):
-        if self.image[0x766b8:0x766bc] not in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] not in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.skipTest('Earlier queues used a text marker')
         from verify_r52_queue import AUDIO as queue_audio
         m=live_queue(self.image)
@@ -421,7 +421,7 @@ class Interface(unittest.TestCase):
         self.assertEqual(revealed,[3])
 
     def test_pinned_search_menu_returns_directly_home(self):
-        if self.image[0x766b8:0x766bc] not in (b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] not in (b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.skipTest('introduced in r53')
         m=playback_machine(self.image,1882)
         m.hook(0xe24d0,lambda:0)
@@ -463,7 +463,7 @@ class Interface(unittest.TestCase):
             done(m)
         else:
             m.run(2565,m.event)
-        if self.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.assertFalse(m.audio_requests)
             m.run(2565,m.event)
         self.assertEqual(m.audio_requests,[m.wrappers[1]])
@@ -555,7 +555,7 @@ class Interface(unittest.TestCase):
         g = directory(self.image)
         self.assertEqual(g['Str '][1][0x6131], b'Stop & Remove\0')
         self.assertEqual(word(g['Menu'][1][0x6102], 0), 7)
-        self.assertEqual(word(g['Menu'][1][0xffffff55], 0), 9 if self.image[0x766b8:0x766bc]==b'r64\0' else 8)
+        self.assertEqual(word(g['Menu'][1][0xffffff55], 0), 9 if self.image[0x766b8:0x766bc] in (b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else 8)
 
     def test_round_and_pause(self):
         m = ScriptVM(self.image)

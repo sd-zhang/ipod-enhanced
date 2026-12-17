@@ -1,4 +1,4 @@
-/* 25.1.3, 0x14a378 only. The dispatcher passes its linked iterator in
+/* 25.1.3, 0x14a378. The dispatcher passes its linked iterator in
  * r0 and a separate output word in r1. It compares r0 on return.
  * Reload the vector on every step. Callbacks may move its cells, detach
  * this iterator, or change the next index through the stock edit hooks. */
@@ -12,7 +12,7 @@
 ipod55g_listener_next:
     ldr r2, [r0, #12]
     cmp r2, #0
-    blt .Lnative
+    blt .Lsentinel
     ldr r3, [r0]
     ldr ip, [r3]
     ldr r3, =0x67677c
@@ -27,13 +27,11 @@ ipod55g_listener_next:
     str r2, [r0, #8]
     add r3, r2, #1
     cmp r3, ip
-    str r3, [r0, #12]
     mvnge r3, #2
-    strge r3, [r0, #12]
+    str r3, [r0, #12]
     subs r3, r2, #1
-    str r3, [r0, #4]
     mvnmi r3, #1
-    strmi r3, [r0, #4]
+    str r3, [r0, #4]
 
     /* 67677c has the four-byte getter. Do not retain the cell address. */
     ldr r3, [r0]
@@ -41,6 +39,20 @@ ipod55g_listener_next:
     ldr ip, [ip, r2, lsl #2]
     str ip, [r1]
     mov r0, #1
+    bx lr
+.Lsentinel:
+    /* 17cb0c and 17cb54. At -3, the getter returns false without
+     * touching the output word. The last callback may have emptied
+     * the vector, so read the current count again. */
+    cmn r2, #3
+    bne .Lnative
+    ldr r3, [r0]
+    str r2, [r0, #8]
+    ldr ip, [r3, #4]
+    cmp ip, #0
+    subgt r2, ip, #1
+    str r2, [r0, #4]
+    mov r0, #0
     bx lr
 .Lnative:
     ldr pc, =0x17cc8c
@@ -112,5 +124,25 @@ ipod55g_fill:
     ldr     pc, =0x121268
 .ltorg
 .size ipod55g_fill, .-ipod55g_fill
+
+/* Only the broadcast's first iterator at 14a2f8. The call site passes
+ * -2 in r2. Mirror 17cda4, 21e750 and 17cacc for that starting position.
+ * Link before the first callback so removal and nested dispatch see
+ * this iterator. Apple's unlink and cross-task delivery stay in place. */
+.global ipod55g_listener_start
+.type ipod55g_listener_start, %function
+ipod55g_listener_start:
+    str r1, [r0]
+    ldr r3, [r1, #12]
+    str r3, [r0, #16]
+    str r0, [r1, #12]
+    ldr ip, [r1, #4]
+    str r2, [r0, #8]
+    str r2, [r0, #4]
+    cmp ip, #0
+    movgt r2, #0
+    str r2, [r0, #12]
+    bx lr
+.size ipod55g_listener_start, .-ipod55g_listener_start
 .global ipod55g_ui_end
 ipod55g_ui_end:

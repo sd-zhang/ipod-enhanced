@@ -38,11 +38,11 @@ def rows(m):
 
 
 def strip(image):
-    return image[0x766b8:0x766bc] in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0')
+    return image[0x766b8:0x766bc] in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
 
 
 def editor(image):
-    return image[0x766b8:0x766bc] in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0')
+    return image[0x766b8:0x766bc] in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
 
 
 def turn(m, delta):
@@ -65,7 +65,7 @@ def search(image):
     m = playback_machine(image, 2075)
     for i, w in enumerate(m.wrappers):
         m.write(m.read(w + 0x20) + 0x24, i+1)
-        if image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             # The large-library timing tests use resident track records.
             m.cpu.mem_write(m.read(w + 0x20) + 0x12, b'\1')
     m.hook(0xe24d0, lambda: 0)
@@ -156,7 +156,7 @@ class Preview(unittest.TestCase):
             self.assertEqual(action(m, 50), 1)
             if strip(self.image):
                 # Reach Z in reverse across Done, clr and the back arrow.
-                steps = 2 + editor(self.image) + (self.image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'))
+                steps = 2 + editor(self.image) + (self.image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'))
                 for delta in (-5, -5, -steps):
                     turn(m, delta)
                 self.assertEqual(action(m, 51), 1)
@@ -164,7 +164,7 @@ class Preview(unittest.TestCase):
                 self.assertEqual(bytes(m.cpu.mem_read(m.read(OUT), 2)), b'Z\0')
                 self.assertEqual(action(m, 69), 1)
                 select(m, 0)
-                if self.image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+                if self.image[0x766b8:0x766bc] in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
                     # This library reuses ID 4 for both the album and title.
                     self.assertEqual(rows(m), 2)
                     self.assertEqual(action(m, 57), 0)
@@ -207,7 +207,7 @@ class Preview(unittest.TestCase):
 
     def test_queue_title_reuses_total_and_rechecks_edits_and_playback(self):
         m = live_queue(self.image)
-        if self.image[0x766b8:0x766bc] in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.assertNotIn('queue_stats', self.queue)
             self.assertNotIn('queue_forget', self.queue)
             for row in (1, 4):

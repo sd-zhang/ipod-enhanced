@@ -11,12 +11,23 @@ Open **Settings → About** and look at **Version**.
 
 | Model | Published | Local preview |
 | --- | --- | --- |
-| Monochrome 4G | `3.1.1 / r51` | `3.1.1 / r64` |
-| Late-2006 5.5G | `1.3 / r25` | `1.3 / r41` |
+| Monochrome 4G | `3.1.1 / r51` | `3.1.1 / r68` |
+| Late-2006 5.5G | `1.3 / r25` | `1.3 / r51` |
 
 The suffix identifies the Enhanced revision. A **d** prefix marks a
 diagnostic build. Earlier versions show only Apple's version number.
 The label does not change which Apple firmware the updater accepts.
+
+## After USB eject on both local previews
+
+Open **Now Playing** and press Play to continue where you left off. The iPod
+tries to restore the queue paused. If sync removed the current song, the
+next remaining eligible song starts at the beginning. If none follows,
+playback ends. Newly synced songs stay out of the queue.
+
+This works with music queues up to 16,384 entries. A restart clears the
+saved queue. On 4G, songs need stable library IDs. A track that cannot
+seek starts at the beginning. Since r49, the 5.5G requests the cover while paused.
 
 ## Recently Added on both local previews
 

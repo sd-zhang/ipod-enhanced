@@ -38,7 +38,12 @@ def audit_about_version(stock, image, *, required=False, revision=None):
              b'1.3 / r33\0': 33, b'1.3 / r34\0': 34, b'1.3 / r35\0': 35,
              b'1.3 / r36\0': 36, b'1.3 / r37\0': 37, b'1.3 / r38\0': 38,
              b'1.3 / r39\0': 39, b'1.3 / r40\0': 40,
-             b'1.3 / r41\0': 41}.get(bytes(image[at:at+size]))
+             b'1.3 / r41\0': 41, b'1.3 / r42\0': 42,
+             b'1.3 / r43\0': 43, b'1.3 / r44\0': 44,
+             b'1.3 / r45\0': 45, b'1.3 / r46\0': 46,
+             b'1.3 / r47\0': 47, b'1.3 / r48\0': 48,
+             b'1.3 / r49\0': 49, b'1.3 / r50\0': 50,
+             b'1.3 / r51\0': 51}.get(bytes(image[at:at+size]))
     assert shown is not None, 'About revision string contract'
     # A caller that knows the declared revision must see exactly that label:
     # the accepted labels differ from one another by single bits.
@@ -49,8 +54,8 @@ def audit_about_version(stock, image, *, required=False, revision=None):
             'stock_version_getter_preserved': True}
 
 
-SCAN_WORDS = 298
-SCAN_SHA = 'af55334afa71510e31b8ce640065b6f008beae0103070578659259238994297e'
+SCAN_WORDS = 278
+SCAN_SHA = '6d87ef87f142cc49e372f2584c71387cb71294f14229f017f8ada572f06b05f0'
 
 
 def audit_playlist_cache(image, symbols):
@@ -63,14 +68,17 @@ def audit_playlist_cache(image, symbols):
     assert hashlib.sha256(image[0x110208:0x110308]).hexdigest() == 'b238312f68a5631595f03deaac1a09736dc399c658f5b0332e9e1f6b9704c8c8', 'playlist leaf contract'
     result = {'native_indexes': 48, 'always_native_indexes': [6, 7, 9, 24, 48], 'stateless': True}
     if 'ipod55g_playlist_scan' in symbols:
-        # r20: exact 298-word empty-cache scan. Its one position-dependent word
-        # is the conditional fallback branch, which must reach the r9 helper.
+        # Only the conditional fallback to the r9 helper is position dependent.
         scan = symbols['ipod55g_playlist_scan']
-        assert TEXT <= scan and scan+SCAN_WORDS*4 <= symbols['__extension_end'] and scan % 4 == 0, 'playlist scan placement'
-        words = list(struct.unpack_from(f'<{SCAN_WORDS}I', image, scan))
-        fallback = words.pop(SCAN_WORDS-3)
-        assert hashlib.sha256(struct.pack(f'<{SCAN_WORDS-1}I', *words)).hexdigest() == SCAN_SHA, 'playlist scan contract'
-        at = scan+4*(SCAN_WORDS-3)
+        count, digest = SCAN_WORDS, SCAN_SHA
+        if 'ipod55g_wide_scan' not in symbols:
+            count, digest = 298, 'af55334afa71510e31b8ce640065b6f008beae0103070578659259238994297e'
+        assert symbols.get('ipod55g_wide_scan', scan) == scan, 'playlist scan placement'
+        assert TEXT <= scan and scan+count*4 <= symbols['__extension_end'] and scan % 4 == 0, 'playlist scan placement'
+        words = list(struct.unpack_from(f'<{count}I', image, scan))
+        fallback = words.pop(count-3)
+        assert hashlib.sha256(struct.pack(f'<{count-1}I', *words)).hexdigest() == digest, 'playlist scan contract'
+        at = scan+4*(count-3)
         offset = fallback & 0xffffff
         if offset & 0x800000: offset -= 0x1000000
         assert fallback >> 24 == 0x1a and at+8+4*offset == start, 'playlist scan fallback'
@@ -364,7 +372,19 @@ def audit(stock, firmware, elf_path, symbols):
         raster += artwork
     if any(name in symbols for _, name, _ in raster):
         base = symbols.get('ipod55g_copy_rect', 0)
-        if 'ipod55g_row_blocks' in symbols:
+        if 'ipod55g_single_column' in symbols:
+            raster += ((0x11d990, 'ipod55g_single_column', 0xea),)
+            length, offsets = 2768, [0, 688, 1072, 1500, 2076, 2308, 2652]
+            digest = 'b9eacf454978b4641d8e4e52c64728df3492c6e16c39d993c7f03a1c2905b92c'
+            if 'ipod55g_black_text' in symbols:
+                raster += ((0x109840, 'ipod55g_black_text', 0xea),)
+                offsets.append(length)
+                length = 4184
+                digest = '173798eeb8c86412451ba02c466503ba05d57d4ef34b4c173e9f2e97c1f4a363'
+                assert symbols.get('ipod55g_text_pairs') == base+length-1024, 'render text table'
+            assert symbols.get('ipod55g_row_blocks') == base+280, 'render row blocks'
+            assert symbols.get('ipod55g_render_end') == base+length, 'render end'
+        elif 'ipod55g_row_blocks' in symbols:
             length, offsets = 2572, [0, 624, 1008, 1436, 1996, 2228]
             digest = 'a6a042f417090bfcaf0266d4c592a3ec1736f22e1bdf5a4f061df67f61b572c6'
             assert symbols['ipod55g_row_blocks'] == base+172, 'render row blocks'
@@ -391,11 +411,17 @@ def audit(stock, firmware, elf_path, symbols):
     if any(name in symbols for name in ('ipod55g_listener_next', 'ipod55g_fill', 'ipod55g_ui_end')):
         base = symbols['ipod55g_render_end']
         assert symbols.get('ipod55g_listener_next') == base, 'render listener placement'
-        assert symbols.get('ipod55g_fill') == base+124, 'render fill placement'
-        assert symbols.get('ipod55g_ui_end') == base+336 <= symbols['__extension_end'], 'render UI end'
-        assert hashlib.sha256(image[base:base+336]).hexdigest() == (
-            '714be5c056bb721b989ed12c4ca96b0c6264e1f84002c6ea24bb376733b680f7'
-        ), 'render UI ARM bytes'
+        if 'ipod55g_listener_start' in symbols:
+            fill, length = 156, 412
+            digest = '9152d92dacf141ce08eb08bccb55b4a9dca56e2fb32c32fe962c65abf36cad39'
+            assert symbols['ipod55g_listener_start'] == base+368, 'render listener start'
+            branches += ((0x14a2f8, 'ipod55g_listener_start', 0xeb),)
+        else:
+            fill, length = 124, 336
+            digest = '714be5c056bb721b989ed12c4ca96b0c6264e1f84002c6ea24bb376733b680f7'
+        assert symbols.get('ipod55g_fill') == base+fill, 'render fill placement'
+        assert symbols.get('ipod55g_ui_end') == base+length <= symbols['__extension_end'], 'render UI end'
+        assert hashlib.sha256(image[base:base+length]).hexdigest() == digest, 'render UI ARM bytes'
         branches += ((0x14a378, 'ipod55g_listener_next', 0xeb), (0x121200, 'ipod55g_fill', 0xea))
     if any(name.startswith('ipod55g_queue_') for name in symbols):
         base = symbols['ipod55g_ui_end']
@@ -407,8 +433,10 @@ def audit(stock, firmware, elf_path, symbols):
             '12dfb6a3ca317f0e308a0744931b9598be1f26ddd507d6c52f464b8ce39f8439'
         ), 'queue ARM bytes'
         branches += ((0x938d8, 'ipod55g_queue_entry', 0xeb),
-                     (0x939d8, 'ipod55g_queue_append', 0xeb),
-                     (0x105054, 'ipod55g_queue_notify', 0xeb))
+                     (0x939d8, 'ipod55g_songs_append' if 'ipod55g_songs_append' in symbols
+                      else 'ipod55g_queue_append', 0xeb),
+                     (0x105054, 'ipod55g_clone_event' if 'ipod55g_track_event' in symbols
+                      else 'ipod55g_queue_notify', 0xeb))
     if 'ipod55g_list_event' in symbols or 'ipod55g_list_event_end' in symbols:
         base = symbols['ipod55g_queue_end']
         assert symbols.get('ipod55g_list_event') == base, 'list event placement'
@@ -425,6 +453,8 @@ def audit(stock, firmware, elf_path, symbols):
         assert symbols.get('ipod55g_cached_match') == base+744, 'song start match placement'
         assert symbols.get('ipod55g_start_end') == base+796 <= symbols['__extension_end'], 'song start end'
         assert hashlib.sha256(image[base:base+796]).hexdigest() == (
+            'ba576ce3c214645be086cbbab9b9d4e4f966757271772c27aed8da217ed52b94'
+            if 'ipod55g_album_miss' in symbols else
             'bbe098e205c833e879b8e89a0c3ee9f31ebe947a3766f1dc880c2cd59f729471'
         ), 'song start ARM bytes'
         branches += ((0xff2dc, 'ipod55g_pair_sort', 0x8b),
@@ -438,6 +468,100 @@ def audit(stock, firmware, elf_path, symbols):
             'd143f13798609c5d9328ca4f283a3b5e7330c6caa2571238038b07e416c1ae8b'
         ), 'slide repaint ARM bytes'
         branches += ((0x202f80, 'ipod55g_slide_repaint', 0xeb),)
+    if 'ipod55g_song_slot' in symbols:
+        base = symbols['ipod55g_slide_repaint_end']
+        for name, offset in (('song_slot', 0), ('song_tail', 156), ('dispatch_cell', 300),
+                             ('album_miss', 432), ('song_open_end', 632)):
+            assert symbols.get('ipod55g_'+name) == base+offset <= symbols['__extension_end'], 'song opening placement'
+        assert hashlib.sha256(image[base:base+632]).hexdigest() == (
+            '5bce47af4beca2432aba9ed49a26b965c6cfec7b2acd5d3e9ecc5860f66065db'
+        ), 'song opening ARM bytes'
+        branches += ((0xd1dfc, 'ipod55g_song_slot', 0xeb),
+                     (0x104fcc, 'ipod55g_song_tail', 0xeb),
+                     (0x14a370, 'ipod55g_dispatch_cell', 0xea))
+    if 'ipod55g_songs_append' in symbols:
+        base = symbols['ipod55g_song_open_end']
+        for name, offset in (('songs_append', 0), ('song_rank', 148), ('song_run', 172), ('forward_rank', 1968)):
+            assert symbols.get('ipod55g_'+name) == base+offset, 'queue Songs placement'
+        assert base+2248 <= symbols['__extension_end'], 'queue Songs end'
+        assert hashlib.sha256(image[base:base+2248]).hexdigest() == (
+            'e0bc2a0046f17ab2b32aa754a95b0c50ae7d88cd9ae9b50eee5dcb61a0f7c881' if 'ipod55g_slide_begin' in symbols else
+            '122df7e017e0edfd10160e7c0e729b08a2763ccd0b42764b69daff1b1d64c5fb'
+            if 'ipod55g_track_event' in symbols else
+            '00e80ec7acd67d86ccb937126eeea20d37bc1b98dd3025f0ead51f6ea7468420'
+        ), 'queue Songs ARM bytes'
+        branches += ((0x196218, 'ipod55g_song_rank', 0xeb),)
+    if 'ipod55g_sorted_ids' in symbols:
+        base = symbols['ipod55g_song_open_end']+2248
+        assert symbols['ipod55g_sorted_ids'] == base, 'queue ID check placement'
+        assert base+116 == symbols.get('ipod55g_sorted_ids_end') <= symbols['__extension_end'], 'queue ID check end'
+        assert hashlib.sha256(image[base:base+116]).hexdigest() == (
+            'f28aca11e48c5a283b0d5753e2797e734e86f36f2ce2a9d5e989d02ea4762fcd'
+        ), 'queue ID check ARM bytes'
+        branches += ((0xddffc, 'ipod55g_sorted_ids', 0xeb),)
+    if 'ipod55g_refresh_dispatch' in symbols:
+        base = symbols['ipod55g_sorted_ids_end']
+        for name, offset in (('dispatch', 0), ('select', 112), ('same', 176), ('end', 544)):
+            assert symbols.get('ipod55g_refresh_'+name) == base+offset, 'Music refresh placement'
+        assert hashlib.sha256(image[base:base+544]).hexdigest() == (
+            'd36e403f9adc0aa284cbc867426e2fa867d42485548c04f83c792f95be94bfba'
+        ), 'Music refresh ARM bytes'
+        state = symbols['ipod55g_refresh_state']-0x10000000
+        assert state == 0x741ce0 and state+60 == symbols.get('usb_before_stop', symbols['__extension_end']), 'Music refresh state'
+        assert image[state:state+60] == bytes(60), 'Music refresh initial state'
+        branches += ((0x15174c, 'ipod55g_refresh_dispatch', 0xea),
+                     (0x1ebe88, 'ipod55g_refresh_select', 0xeb),
+                     (0x1ea760, 'ipod55g_refresh_same', 0x0a))
+    if 'usb_before_stop' in symbols:
+        if 'usb_return_art' in symbols:
+            site, callback, state = 0x1ed32c, 'usb_return_art', 0x742efc
+            usb_hash = ('e6a0e6860f07e6f7b022c7a42fdac440bbd7bd391c04b3876c3ba997526ad8ed'
+                        if 'ipod55g_slide_begin' in symbols else
+                        'b858e7be3b0b1accd4273e9c098a1e1fbe916521c68bf3db88a4ce69f49dd864')
+        else:
+            site, callback, state = 0x1ed324, 'usb_return', 0x742eb4
+            usb_hash = 'e8fb155b9c1fe4093c91154af90da2920b7aed8a23f623527c21119f50f285d2'
+        for name, address in (('usb_before_stop', 0x741d1c), ('usb_disk', 0x7424a8),
+                              ('usb_imported', 0x7424d0), (callback, 0x7424f4)):
+            assert symbols.get(name) == address, 'USB resume placement'
+        assert hashlib.sha256(image[0x741d1c:state]).hexdigest() == usb_hash, 'USB resume ARM bytes'
+        assert symbols.get('ipod55g_track_event', symbols['__extension_end']) == state+0x44018, 'USB resume extent'
+        assert image[state:state+0x44018] == bytes(0x44018), 'USB resume initial state'
+        branches += ((0x1eda18, 'usb_before_stop', 0xeb), (0x1ec30c, 'usb_disk', 0x1b),
+                     (0xb4c44, 'usb_imported', 0xeb), (site, callback, 0xeb))
+    if 'ipod55g_track_event' in symbols:
+        base = 0x786f14
+        assert symbols['ipod55g_track_event'] == base, 'queue listener start'
+        assert symbols.get('ipod55g_clone_event') == base+428, 'queue listener clone'
+        assert symbols.get('ipod55g_slide_owner', symbols['__extension_end']) == base+904, 'queue listener end'
+        assert hashlib.sha256(image[base:base+904]).hexdigest() == (
+            'c0989a21c5bfd7aaf4856a0fd0b9a379ae724a7be54473df16199bc0f7d50a1d'
+        ), 'queue listener ARM bytes'
+        branches += ((0xa83e0, 'ipod55g_track_event', 0xeb),)
+    if 'ipod55g_slide_begin' in symbols:
+        base, size = 0x78729c, 2020
+        for name, offset in (('slide_owner', 0), ('slide_running', 80), ('slide_safe', 120), ('slide_lower', 656),
+                             ('slide_update', 704), ('slide_ring', 856), ('slide_flush', 996), ('slide_wake', 1204),
+                             ('slide_begin', 1224), ('slide_end', 1300), ('slide_stopped', 1348), ('slide_music', 1388),
+                             ('slide_idle', 1572), ('display_mutex', 1852), ('slide_start', 1920), ('slide_stop', 1936),
+                             ('slide_clear', 1956), ('slide_dispatch', 1972), ('slide_bell', 2016), ('slide_priority_end', 2020)):
+            assert symbols.get('ipod55g_'+name) == base+offset, 'slide loan placement'
+        assert hashlib.sha256(image[base:base+size]).hexdigest() == (
+            '0888c17f3e15368d4e6117df4df0c1f2ce68ae3ace2caa79fa402179c5e7b4a7'
+        ), 'slide loan ARM bytes'
+        assert symbols['ipod55g_slide_state'] == 0x10000000+base+size, 'slide loan state'
+        assert symbols['__extension_end'] == base+size+48, 'slide loan extent'
+        assert image[base+size:base+size+48] == bytes(48), 'slide loan initial state'
+        assert word(image, symbols['ipod55g_slide_bell']) == symbols['ipod55g_slide_wake'], 'slide loan wakeup'
+        # The main CPU decoder tasks start at Apple's priority. The loan never changes it.
+        for at in (0x25db50, 0x25e398):
+            assert image[at:at+8] == bytes.fromhex('0700a0e3080084e5'), 'decoder priority'
+        # r47's hook stays in place behind the per-message check.
+        branches = tuple(row for row in branches if row[0] != 0x15174c)
+        branches += ((0x15174c, 'ipod55g_slide_dispatch', 0xea),
+                     (0x202cec, 'ipod55g_slide_start', 0x1b), (0x202100, 'ipod55g_slide_stop', 0xea),
+                     (0x202180, 'ipod55g_slide_clear', 0xeb), (0x203108, 'ipod55g_slide_clear', 0xeb),
+                     (0x1eebcc, 'ipod55g_slide_music', 0xeb), (0x1651b8, 'ipod55g_display_mutex', 0xeb))
     for at, name, opcode in branches:
         value = word(image, at)
         delta = value & 0xffffff
@@ -612,6 +736,33 @@ def verify(candidate, stock_path):
     assert ('ipod55g_pair_sort' in symbols) == (guarded and about['revision'] >= 40), 'song start revision'
     assert ('ipod55g_slide_repaint' in symbols) == (guarded and about['revision'] >= 41), 'slide repaint revision'
     assert ('ipod55g_row_blocks' in symbols) == (guarded and about['revision'] >= 41), 'render row blocks revision'
+    for name in ('ipod55g_single_column', 'discs_fast_active_event'):
+        assert (name in symbols) == (guarded and about['revision'] >= 42), 'render and list revision'
+    for name in ('ipod55g_black_text', 'ipod55g_text_pairs', 'ipod55g_listener_start'):
+        assert (name in symbols) == (guarded and about['revision'] >= 43), 'text and listener revision'
+    for name in ('wide_scan', 'song_slot', 'song_tail', 'dispatch_cell', 'album_miss', 'song_open_end'):
+        assert ('ipod55g_'+name in symbols) == (guarded and about['revision'] >= 44), 'song opening revision'
+    for name in ('songs_append', 'song_rank', 'song_run', 'forward_rank'):
+        assert ('ipod55g_'+name in symbols) == (guarded and about['revision'] >= 45), 'Songs revision'
+    for name in ('ipod55g_sorted_ids', 'ipod55g_sorted_ids_end'):
+        assert (name in symbols) == (guarded and about['revision'] >= 46), 'sorted ID revision'
+    for name in ('dispatch', 'select', 'same', 'end', 'state'):
+        assert ('ipod55g_refresh_'+name in symbols) == (guarded and about['revision'] >= 47), 'Music refresh revision'
+    for name in ('usb_before_stop', 'usb_disk', 'usb_imported'):
+        assert (name in symbols) == (guarded and about['revision'] >= 48), 'USB resume revision'
+    assert ('usb_return' in symbols) == (guarded and about['revision'] == 48), 'USB artwork revision'
+    assert ('usb_return_art' in symbols) == (guarded and about['revision'] >= 49), 'USB artwork revision'
+    for name in ('ipod55g_track_event', 'ipod55g_clone_event'):
+        assert (name in symbols) == (guarded and about['revision'] >= 50), 'queue listener revision'
+    for name in ('owner', 'running', 'safe', 'lower', 'update', 'ring', 'flush', 'wake', 'begin', 'end', 'stopped',
+                 'music', 'idle', 'start', 'stop', 'clear', 'dispatch', 'bell', 'state'):
+        assert ('ipod55g_slide_'+name in symbols) == (guarded and about['revision'] >= 51), 'slide loan revision'
+    if 'discs_fast_active_event' in symbols:
+        gate = symbols['discs_fast_event']
+        assert osos[gate:gate+36] == bytes.fromhex(
+            'bc21d0e1 10309fe5 030052e1 ff20d005 40005203 64ffff0a 00f09fe5 81630000 04b72300'
+        ), 'list gesture dispatch'
+        assert symbols['discs_fast_active_event'] == gate-0x254, 'list gesture entry'
     if guarded:
         target = symbols['ipod55g_actions_target'] - 0x10000000
         assert TEXT <= target and target % 4 == 0 and target+24 <= symbols['__extension_end'], 'Actions target bounds'

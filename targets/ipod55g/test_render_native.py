@@ -58,11 +58,12 @@ class Pixels:
                               r9=dst, r10=words-1, r11=SRC)
         return result, self.cpu.mem_read(SRC-32, len(seed))
 
-    def glyph(self, coverage, background, ink, shift, offset, width, converter):
+    def glyph(self, coverage, background, ink, shift, offset, width, converter,
+              *, entry=0x109d40, rows=2, src_pitch=128, pitch=640):
         self.cpu.mem_write(SRC, coverage)
         self.cpu.mem_write(DST-8, background)
-        self.write(STACK+0x14, ink, shift, converter, 640 - 2*width)
-        self.execute(0x109d40, 0x24, r4=DST+offset, r5=2, r6=SRC, r10=width, r11=128)
+        self.write(STACK+0x14, ink, shift, converter, pitch - 2*width)
+        self.execute(entry, 0x24, r0=ink, r4=DST+offset, r5=rows, r6=SRC, r10=width, r11=src_pitch)
         assert self.cpu.mem_read(SRC, len(coverage)) == coverage
         return self.cpu.mem_read(DST-8, len(background))
 
@@ -158,6 +159,60 @@ class RenderNative(unittest.TestCase):
         args = coverage, background, 0x4488, 4, 2, 251, 0x1213a4
         self.assertEqual(self.old.glyph(*args), self.new.glyph(*args))
 
+    def test_black_text_edges_and_mixed_backgrounds(self):
+        if getattr(self, 'revision', 43) < 43:
+            self.skipTest('package predates r43')
+        rng = random.Random(43)
+        coverage = bytes(range(256)) + rng.randbytes(256)
+        white = b'\xff' * 1320
+        for shift in (0, 4):
+            for offset in (0, 2):
+                for width in (1, 2, 3, 4, 5, 8, 13, 32, 127, 255, 318):
+                    for at in (None, 0, 1, width // 2, width - 1):
+                        bg = bytearray(white)
+                        if at is not None:
+                            start = 8 + offset + at * 2
+                            bg[start:start+2] = b'\x21\x84'
+                        args = coverage, bytes(bg), 0, shift, offset, width, 0x1213a0
+                        kw = dict(entry=0x109840, src_pitch=160)
+                        self.assertEqual(self.old.glyph(*args, **kw), self.new.glyph(*args, **kw),
+                                         (shift, offset, width, at))
+        for ink, converter, pitch, rows in ((0xffff, 0x1213a0, 640, 2), (0, 0x1213a4, 640, 2),
+                                           (0, 0x1213a0, 636, 2), (0, 0x1213a0, 640, 0)):
+            args = coverage, white, ink, 4, 0, 16, converter
+            kw = dict(entry=0x109840, pitch=pitch, rows=rows)
+            self.assertEqual(self.old.glyph(*args, **kw), self.new.glyph(*args, **kw))
+
+    def test_transparent_glyph_leaves_all_destination_words_untouched(self):
+        if getattr(self, 'revision', 43) < 43:
+            self.skipTest('package predates r43')
+        from unicorn import UC_HOOK_MEM_WRITE
+        writes = []
+        self.new.cpu.hook_add(UC_HOOK_MEM_WRITE, lambda *args: writes.append(args[2]),
+                              begin=DST, end=DST+1279)
+        for offset in (0, 2):
+            for shift in (0, 4):
+                self.new.glyph(bytes(256), b'\xff' * 1320, 0, shift, offset, 14, 0x1213a0,
+                               entry=0x109840)
+        self.assertEqual(writes, [])
+
+    def test_black_text_every_coverage_pair_and_work_budget(self):
+        if getattr(self, 'revision', 43) < 43:
+            self.skipTest('package predates r43')
+        args = bytes(range(256)) + b'\0', b'\xff' * 1320, 0, 4, 0, 256, 0x1213a0
+        reference = self.old.glyph(*args, entry=0x109840)
+        costs = []
+        for entry in (0x109d40, 0x109840):
+            count = 0
+            def visit(*_):
+                nonlocal count
+                count += 1
+            hook = self.new.cpu.hook_add(UC_HOOK_CODE, visit)
+            self.assertEqual(reference, self.new.glyph(*args, entry=entry))
+            self.new.cpu.hook_del(hook)
+            costs.append(count)
+        self.assertLess(costs[1], costs[0] * 0.65)
+
     def test_color_unpack_and_in_place_alpha_including_aliases(self):
         rng = random.Random(18)
         for fmt in (0x565, 0x2565, 0x555, 0x1444, 0x1888, 4):
@@ -183,6 +238,45 @@ class RenderNative(unittest.TestCase):
             self.assertNotEqual(actual, 0)
             self.assertEqual(after[:24*640], b'\x5a\xa5' * (24*320))
             self.assertLess(work, cost // 2)
+
+    def test_slide_work_includes_narrow_edges_and_uneven_splits(self):
+        if getattr(self, 'revision', 42) < 42:
+            self.skipTest('package predates r42')
+        for direction in (-1, 1):
+            m, t = slide_machine(self.image, direction)
+            instructions = 0
+
+            def count(*args):
+                nonlocal instructions
+                instructions += 1
+
+            m.cpu.hook_add(UC_HOOK_CODE, count)
+            for ms in (0, 15, 30, 44, 60, 103, 150, 210, 270, 285):
+                with self.subTest(direction=direction, ms=ms):
+                    m.now = ms * 1000
+                    instructions = 0
+                    m.call(0x2028fc, t, 0)
+                    self.assertLess(instructions, 13000)
+                    self.assertEqual(m.cpu.mem_read(FRAME, 24*640), b'\x5a\xa5' * (24*320))
+
+    def test_single_column_matches_stock_on_masks_pitch_and_overlap(self):
+        if getattr(self, 'revision', 42) < 42:
+            self.skipTest('package predates r42')
+        seed = random.Random(42).randbytes(0x3400)
+
+        def run(m, dst, mask, pitch, rows):
+            m.cpu.mem_write(SRC-32, seed)
+            m.write(STACK+12, FULL ^ mask, 0, pitch)
+            result = m.execute(0x11d990, 0x1c, r0=1, r4=rows, r7=mask,
+                               r9=dst, r10=640, r11=SRC)
+            return result, m.cpu.mem_read(SRC-32, len(seed))
+
+        for dst in (DST, SRC, SRC+640, SRC-4):
+            for mask in (FULL, 0xffff, 0xffff0000):
+                for pitch in (636, 640):
+                    for rows in (0, 1, 5):
+                        args = dst, mask, pitch, rows
+                        self.assertEqual(run(self.new, *args), run(self.old, *args))
 
     def test_repaint_between_start_and_first_timer_uses_native_position(self):
         if 'ipod55g_slide_repaint' not in self.symbols: self.skipTest('package predates r41')

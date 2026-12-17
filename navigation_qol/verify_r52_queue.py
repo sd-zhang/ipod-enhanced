@@ -174,7 +174,7 @@ class QueueView(unittest.TestCase):
                 m = live_queue(self.image, shuffle=shuffle, reverse=reverse)
                 self.assertEqual(self.invoke(m, 'count'), 5)
                 self.assertEqual(self.invoke(m, 'current'), expected)
-                if self.image[0x766b8:0x766bc] not in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+                if self.image[0x766b8:0x766bc] not in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
                     self.assertEqual(self.invoke(m, 'stats', OUT), 4 - expected)
                     self.assertEqual(m.read(OUT), 4 - expected)
                 source = shuffle if shuffle else list(range(5))[::(-1 if reverse else 1)]
@@ -334,7 +334,7 @@ class QueueView(unittest.TestCase):
         m.write(m.read(m.items[2] + 0x20) + 0x5c, 0x7fffffff, 90000, 210000)
         for i in (3, 4):
             m.write(m.read(m.items[i] + 0x20) + 0x5c, 0x7fffffff)
-        if self.image[0x766b8:0x766bc] in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.assertNotIn('queue_stats', self.symbols)
             self.assertEqual(self.invoke(m, 'count'), 5)
         else:
@@ -390,7 +390,7 @@ class QueueView(unittest.TestCase):
         current_id = m.read(m.items[1] + 0x10)
         self.assertEqual(m.call(ahead, AUDIO, QUEUE, current_id, 0), m.items[3])
         self.assertEqual(m.call(back, AUDIO, QUEUE, current_id, 0), 0)
-        if self.image[0x766b8:0x766bc] not in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if self.image[0x766b8:0x766bc] not in (b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             self.assertEqual(self.invoke(m, 'stats', OUT), 2)
         self.assertEqual(self.invoke(m, 'title', 2, OUT), 1)
         self.assertEqual(m.read(OUT + 2), 0x0020002d)

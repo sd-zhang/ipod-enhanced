@@ -9,7 +9,51 @@ and local validation. Broad positive feedback is not an exhaustive device test.
 | Target | Latest evidence |
 | --- | --- |
 | 4G | A readback after the r59 update showed a partial installation. The user reported that r50 and r51 worked overall. In r56, Search opened blank and the query was hard to see. The r57 editor and r58 library search have host coverage only. r44/r45 remain withdrawn after the boot loop. |
-| 5.5G | The user reported a substantial improvement on [r41](FIRMWARE_RELEASES.md#55g-r41) after a pause and choppy slide on r38. See [timing evidence](#performance-and-playback-limits). Earlier reports include slow album navigation, a blank Playing Next list on r27 and Sleep Timer issues on r28. |
+| 5.5G | The user reported a substantial improvement on [r41](FIRMWARE_RELEASES.md#55g-r41) after a pause and choppy slide on r38. Frame pacing still feels uneven. [d23 and d24 device timings](#performance-and-playback-limits) show a long queue copy in Songs and an uneven slide. [r47](FIRMWARE_RELEASES.md#55g-r47) has only host measurements. Earlier reports include slow album navigation, a blank Playing Next list on r27 and Sleep Timer issues on r28. |
+
+On the 4G, normal song selection sometimes cuts directly to Now Playing.
+The installed revision was unspecified. In a native replay on stock and r66,
+a queued metadata refresh cancelled the slide. [r67](FIRMWARE_RELEASES.md#4g-r67)
+preserves the slide when the requested panel is already selected. The host
+controlled message delivery. Its timing on the reported iPod is unknown.
+Check Center from a settled Songs list and from an album, both stopped and
+while changing tracks. Confirm that the title and elapsed time update.
+
+[r66](FIRMWARE_RELEASES.md#4g-r66) covers a separate case when going Back
+and immediately selecting another song. An unfinished reversal can still
+intentionally travel only a few pixels.
+
+[4G r68](FIRMWARE_RELEASES.md#current-monochrome-4g-candidate) and
+[5.5G r51](FIRMWARE_RELEASES.md#55g-r51) let a slide take turns with decoding
+while enough audio is waiting. Both have host coverage only. Compare the
+slide into Now Playing from an album and from Songs, and going Back while
+music plays. Let a continuous album change tracks while opening and closing
+menus, and listen for gaps. A slide in a song's last four seconds keeps
+Apple's priorities and can still stutter.
+
+On [4G r65](FIRMWARE_RELEASES.md#4g-r65), USB
+resume has host coverage only. Check the paused time and Playing Next
+after eject, then listen for the actual resume point. On attempt 05,
+check song opening with a library containing many playlists. Repeat with Shuffle
+and with the current song removed during sync. The tests supply the disk
+and library reload, so USB timing and memory pressure on a real iPod remain
+open. A restart, failed import, unsupported queue or allocation failure can
+leave Now Playing empty.
+
+On [5.5G r48](FIRMWARE_RELEASES.md#55g-r48), the user reported that USB
+resume appeared to work, but Now Playing opened without the album cover.
+Whether Play alone brought it back is uncertain. [r49](FIRMWARE_RELEASES.md#55g-r49)
+requests artwork while paused. On hardware, check the cover and elapsed time
+immediately after eject, before pressing Play or skipping. Eject latency,
+long sessions and the exact audible resume position remain unverified.
+
+On [5.5G r50](FIRMWARE_RELEASES.md#55g-r50), time song selection from a
+long Songs list after syncing many playlists. Check the selected song,
+Playing Next and the next track with Shuffle off and on. Repeat after USB
+resume. Earlier queue tests left Apple's library-ready flag clear, which
+hid the per-track playlist notifications. The new host tests set that flag.
+Actual listener counts and the effect on the pause before the slide still
+need device measurements.
 
 The 4G Rev A stock IPSW contains the same uncompressed firmware member as the
 regular 4G package. A separate r51 patch preserves Rev A's updater manifest
@@ -311,12 +355,219 @@ to draw the current slide position. At the two recorded times the host
 replay moved 16 pixels before the first timer tick. This depends on a
 repaint arriving while the slide is active. The user reported a substantial
 improvement with r41. The report did not distinguish the pause before
-the slide from the smoothness of the animation.
+the slide from the smoothness of the animation. The user subsequently
+reported uneven animation across the interface.
+
+The d21 log also recorded three Back transitions. From the slide request
+to the animation clock starting, they took 190, 176 and 163 ms. Only
+the middle one recorded completion. Its two window paints took 44 and
+73 ms. Of the next 337 ms, 91 ms fell inside the frame copies and 187 ms
+between those copies and the return to the timed slide handler. The
+remaining 59 ms includes a window repaint finishing and gaps between
+steps. These are elapsed times including interruptions.
+
+During the two song openings, earlier UI handlers overlapped 99.5% and
+98.5% of the recorded slide timer lateness. A shorter timer period
+would still leave those handlers running. The slide timer rearms from
+the actual dispatch time. Moving messages out of the way can change
+input order or delay completion for a waiting sender.
 
 The display callbacks collect both halves of a moving frame into one
 range of rows. On the host the 320 × 216 slide still requests a 138,240-byte
 transfer and can wait for an outstanding update. The recording cannot
 separate that wait from transfer time or time spent in other tasks.
+The native driver signals completion when the channel drains. In a host
+experiment that submitted three chunks with a single wait, the channel
+could drain between submissions and signal before the last chunk ran.
+r42 retains the three waits.
+
+The display worker holds the same lock as the UI while waiting for an
+update reply. In host tests the next draw could stall on that lock or
+reach the separate channel wait first. With double buffering, a 48-row
+update immediately after a 216-row redraw still sent 216 rows. Repeating
+the same small update sent 48 rows. How often this happens on the iPod
+remains unknown.
+
+Wheel input accumulates while one UI event is pending. In a host replay
+of 96 wheel counts over 480 ms, handling input every 20 ms produced 23
+highlight moves. At 80 ms there were six moves, including one eight-row
+jump. Both runs finished on the same song. Stock and r42 matched on
+this single-disc list. The intervals were supplied by the test. They
+do not measure the iPod's frame rate.
+
+The [d22 device log](FIRMWARE_RELEASES.md#55g-ui-timing-diagnostics) captured
+88 wheel events before song selection. Of these, 57 requested movement.
+Each was followed by a window update within 2.1 ms of the handler
+returning. The median time from posting the wheel event to queuing
+the display update was 164 ms. This excludes initial touch detection
+and physical LCD refresh. Queueing intervals can overlap.
+
+| Display range after a nonzero request | Updates | Median drawing time | Median post to display queue |
+| --- | ---: | ---: | ---: |
+| 48 or 72 pixel lines | 8 | 25 ms | 45 ms |
+| 216 pixel lines | 49 | 60 ms | 171 ms |
+
+Across all 88 events, 93% of the time waiting for UI dispatch overlapped
+window updates. Drawing alone accounted for 71% and synchronous output
+for 18%. Display ownership took at most 0.051 ms during these updates.
+The separate busy-channel wait never ran in the retained trace.
+The list's popup update took a median 8.1 ms even though Quick Scroll
+was inactive. In a host test, omitting the hide after rebinding left
+the old popup visible despite a hidden model and correct aliases.
+
+[r43](FIRMWARE_RELEASES.md#55g-r43) keeps the hide notifications and
+reduces the work of visiting each listener. It also speeds up common
+text draws without retaining screen pixels between updates. The d22
+timings above predate both changes.
+
+The d22 opening spent 1,325 ms in the song selection routine. The first
+engine event arrived at 1,184 ms. The log cannot separate queue work
+from player preparation or identify when audio became audible.
+
+| Milestone in d22 | Elapsed from selection |
+| --- | ---: |
+| Slide requested | 1,341 ms |
+| First window paint begins | 1,520 ms |
+| Slide clock starts | 1,641 ms |
+| Initial stationary frame queued | 1,670 ms |
+| Intervening repaint queued | 1,744 ms |
+| First timer frame queued | 1,801 ms |
+| Final slide frame queued | 1,972 ms |
+
+Replaying those times on r43 with supplied surfaces moved the image by
+12, 82 and 320 pixels from its starting position. The device log recorded
+the repaint but omitted its coordinates. The two animation callbacks
+arrived 74 and 174 ms late. Two intervening message handlers occupied
+140 ms. These times include preemption and diagnostic overhead.
+
+In a host test of the native player, a cold selection missed the initial
+cache probe at `0xeb8b0`, missed the second lookup at `0xeb954`, requested
+disk power and called the loader at `0x92804`. A subsequent preparation
+reused the loaded entry. Warm selections skipped the load and failed
+loads could retry. The test supplied the lookup and loader results.
+
+The [d23 diagnostic](FIRMWARE_RELEASES.md#55g-ui-timing-diagnostics)
+recorded two song selections on December 16. Each scanned 11,013 rows.
+Both missed twice, loaded once and then hit the cache twice. Durations
+below include interruptions. Queue copy is part of queue construction,
+and the loader runs inside player preparation.
+
+| Stage or milestone | Album, 20 matches | Songs, 11,013 matches |
+| --- | ---: | ---: |
+| Queue construction | 21 ms | 991 ms |
+| Queue copy alone | 19 ms | 923 ms |
+| Player preparation | 10 ms | 292 ms |
+| Loader call alone | 0.3 ms | 19 ms |
+| Now Playing refresh | 139 ms | 188 ms |
+| Selection to slide request | 205 ms | 1,499 ms |
+| Selection to first moving frame queued | 475 ms | 2,032 ms |
+| Selection to end of slide | 857 ms | 2,372 ms |
+
+After the slide request, the UI took 206 ms in Album and 411 ms in Songs
+to start the animation clock. During those waits it ran three and five
+more Music refreshes respectively, totaling 68 ms and 175 ms. These took
+the unchanged-song branch at `0x1ea760`. That branch skips the labels
+but still sends two bitmap notifications and checks which lists to update.
+The five Songs refreshes spent 135 ms between `0x1ea98c` and `0x1eaa0c`,
+which includes the bitmap calls, a queue check and a conditional list
+update. The trace cannot separate listener time from interruptions.
+
+One way to reproduce this sequence is through the player observer at
+`0x110110`. A `plsp` notice invokes callback 0. The Music bridge at
+`0x1e93b4` maps it to event `0x63800026`. When the UI receives the event,
+`0x1ecfcc` calls the refresh routine. Five such deliveries on the host
+sent 15 or 20 property updates depending on the queue state. The d23
+message class alone cannot identify the event. Other messages share
+that class. [d24](FIRMWARE_RELEASES.md#55g-ui-timing-diagnostics) records
+the Music event and the refresh caller separately.
+
+In Songs, 271 ms elapsed between the first successful cache lookup and
+player notification. That interval includes metadata reconciliation and
+possible database callbacks. The trace cannot assign it to a single call.
+The first moving repaint advanced 16 pixels. A timer-driven copy then
+took 203 ms between probes. The next timer ran 269 ms late and went
+straight to the final frame. Replaying those timestamps on supplied
+surfaces in r43 and r44 produced the same 16, 114 and 320 pixel offsets.
+The 114-pixel step used 12,496 ARM instructions with a 24-pixel header,
+up from 11,731 for the preceding repaint. This small difference leaves
+the 203 ms interval unexplained. The probes do not measure physical
+display updates or audible playback. These are individual openings on a
+diagnostic build. [r46](FIRMWARE_RELEASES.md#55g-r46) reduces work in the
+host's large Songs queue and first next-song lookup. The diagnostic
+does not time that lookup separately. Both the pause and frame spacing
+still need a device comparison.
+
+Replaying the Songs timer deliveries on r46 put the first timed step at
+122 ms and the last at 421 ms. Even subtracting both intervening message
+handlers (about 70 ms) leaves the second tick past the 300 ms deadline.
+With the same periods of UI work, a 15 ms timer also produced only two
+timed steps. The display channel wait followed both bitmap copies in the
+host replay, even with the channel occupied. The earlier 203 ms interval
+includes acquiring the drawing surface and copying both images. The log
+cannot tell whether the UI was executing or preempted during that time.
+
+The [d24 diagnostic](FIRMWARE_RELEASES.md#55g-ui-timing-diagnostics) on
+r46 recorded two further openings. Both scanned 11,013 rows. The album
+had 93 matching tracks. The numbers include interruptions and tracing.
+
+| Stage or milestone | Album | Songs |
+| --- | ---: | ---: |
+| Queue construction | 17 ms | 819 ms |
+| Of which queue copy | 15 ms | 793 ms |
+| Player preparation | 10 ms | 495 ms |
+| Selection to slide request | 179 ms | 1,489 ms |
+| Slide request to animation clock | 210 ms | 367 ms |
+| Selection to first moving frame queued | 453 ms | 1,950 ms |
+| Selection to end of slide | 1,070 ms | 2,328 ms |
+
+All five extra Songs refreshes came from event `0x63800026` through
+`0x1ecfcc`. They took 131.6 ms. A 500 ms timer and unrelated messages
+separated the first pair from the final three. The bitmap calls in
+refreshes 2, 4 and 5 occupied 62.0 ms in total. In Album the corresponding
+calls in refreshes 2 and 3 occupied 31.0 ms. These are the intervals
+[r47](FIRMWARE_RELEASES.md#55g-r47) targets. The recording cannot establish
+the time saved or show whether every guard matched on hardware.
+
+In Songs the queue copy fell from 923 ms in d23 to 793 ms in d24, while
+the file prefix request took 464 ms. Different tracks and cache states
+limit the comparison. The trace does not identify which queue entries
+used the fast path.
+
+The Songs slide moved through 0, 16, 72 and 320 pixels. The timed
+steps arrived 64.7 and 208.6 ms late. Copying the two halves together
+took about 6–7 ms per step. Neither step waited at the channel check.
+The send calls lasted 97 and 123 ms. Only the first of these preceded
+the final tick. Music events `0x63800027` and `0x63800026` then took
+108 and 25 ms between ticks. The first updates progress limits and can
+also update text, controls and bitmaps. It is distinct from the five
+earlier refreshes. In Album the same pair occupied 249 and 29 ms.
+
+In Album another 108 ms passed before those two events with the next tick
+overdue and no interface message running. Frame copies of the same size took
+about 6 ms when undisturbed and 36, 82 and 203 ms in d24, d21 and d23. Both
+show the interface waiting for the processor. The logs did not record which
+task was running. On both models audio decoding outranks the interface, and
+on the 5.5G so does the artwork loader.
+
+Replaying the timer delays on r46 and r47 produced identical frames.
+With the same periods of UI work, a 15 ms timer still produced just
+two timed steps at 94.7 and 333.3 ms. The display submission interval
+includes the driver and any preemption. The probes cannot measure the
+panel refresh rate or distinguish those costs.
+
+The display and storage transfer paths can also wait for each other
+through an optional lock at `0x10831968`. The only initializer found
+belongs to the USB interface. With the lock absent, the host test
+showed neither path waiting for the other. There is no evidence that
+this lock delays playback while disconnected.
+
+Window updates can also clear a region before redrawing it. In a
+synthetic window with a full slide clip, four separated dirty rows
+caused four full slide copies inside one display transaction. Adjacent
+rows merged. Restricting the copies to the damaged rows left stale
+pixels when the slide advanced. The d21 song openings each recorded
+only one such repair before the first tick. The frequency of separate
+dirty regions on hardware is unknown.
 
 On a host with a simulated empty track cache, the first preparation at
 `0xacd80` can reach the file loader at `0x87cec`. Once that load succeeds
@@ -327,7 +578,8 @@ power requests. The long intervals after pixel copies also remain open.
 
 On device, select a track halfway down Songs and another from an album.
 Compare the pause before the slide and the smoothness of the slide separately.
-Check the selected song and its neighbors in Playing Next, then use Menu
+Check artwork and the playing marker after rapid changes, including two
+tracks on the same album. Check the song and its neighbors in Playing Next, then use Menu
 to go back. Look for blank rows, a damaged title bar or a jump backwards
 during the slide. Check ordinary menu navigation in both directions too.
 
@@ -346,7 +598,7 @@ range first moves. r25 restores that: see
 [the start gate](../targets/ipod55g/README.md#r25-keeps-an-mp4-head).
 
 4G highlighted-name scrolling was reported as blurry. r51 uses 8 pixels per
-140 ms. The local r52–r64 previews try 4 pixels at the same interval on highlighted
+140 ms. The local r52–r68 previews try 4 pixels at the same interval on highlighted
 music rows. Panel response and concurrent playback load remain unmeasured. See the
 [scrolling limits](../navigation_qol/README.md#verification-and-operating-limits).
 

@@ -7,8 +7,8 @@
 .text
 .balign 4
 
-/* Both copies have 8..160 words per row. Embedded bitmaps have a
- * separate input pitch. Keep those extra loads out of the slide loop. */
+/* RAM rows span 2..160 words, embedded bitmaps 8..160 words.
+ * Keep the separate bitmap pitch out of the slide loop. */
 .macro copy_rows embedded
     add     r10, r10, #1
 .if \embedded
@@ -20,12 +20,40 @@
     subs    ip, ip, #8
     bhs     2b
 .else
-    /* RAM widths were checked at entry (8..160 words). Each LDM/STM
-     * pair copies eight words and occupies eight bytes. Enter the last
-     * floor(width / 8) pairs on every row. ip survives the tail. */
-    adr     ip, .Lram_tail
+    /* Pick a short prefix once per rectangle. r10 starts each
+     * row. ip starts the full blocks after the prefix. Each prefix
+     * occupies 12 bytes, followed by 20 eight-byte block pairs. */
+    adr     ip, .Lram_next
     bic     r3, r10, #7
     sub     ip, ip, r3
+    ands    r2, r10, #7
+    moveq   r10, ip
+    adrne   r3, .Lprefix1
+    subne   r2, r2, #1
+    addne   r2, r2, r2, lsl #1
+    addne   r10, r3, r2, lsl #2
+    mov     pc, r10
+.Lprefix1:
+    ldr     r0, [r11], #4
+    str     r0, [r9], #4
+    mov     pc, ip
+    ldmia   r11!, {r0-r1}
+    stmia   r9!, {r0-r1}
+    mov     pc, ip
+    ldmia   r11!, {r0-r2}
+    stmia   r9!, {r0-r2}
+    mov     pc, ip
+    ldmia   r11!, {r0-r3}
+    stmia   r9!, {r0-r3}
+    mov     pc, ip
+    ldmia   r11!, {r0-r3, r5}
+    stmia   r9!, {r0-r3, r5}
+    mov     pc, ip
+    ldmia   r11!, {r0-r3, r5-r6}
+    stmia   r9!, {r0-r3, r5-r6}
+    mov     pc, ip
+    ldmia   r11!, {r0-r3, r5-r7}
+    stmia   r9!, {r0-r3, r5-r7}
     mov     pc, ip
 .global ipod55g_row_blocks
 ipod55g_row_blocks:
@@ -33,10 +61,8 @@ ipod55g_row_blocks:
     ldmia   r11!, {r0-r3, r5-r7, lr}
     stmia   r9!, {r0-r3, r5-r7, lr}
     .endr
-.Lram_tail:
-    tst     r10, #7
-    beq     .Lram_next
 .endif
+.if \embedded
     tst     r10, #4
     ldmiane r11!, {r0-r3}
     stmiane r9!, {r0-r3}
@@ -46,7 +72,7 @@ ipod55g_row_blocks:
     tst     r10, #1
     ldrne   r0, [r11], #4
     strne   r0, [r9], #4
-.if \embedded == 0
+.else
 .Lram_next:
 .endif
     add     r9, r9, r8
@@ -60,7 +86,7 @@ ipod55g_row_blocks:
 .if \embedded
     bne     1b
 .else
-    movne   pc, ip
+    movne   pc, r10
 .endif
     ldr     r0, [sp, #0x10]
     ldr     pc, =0x11d9d4
@@ -115,6 +141,7 @@ ipod55g_copy_rect:
     cmp     r0, r2
     blo     .Lstock
 
+.Lsame_pitch:
     ldr     r8, [sp, #0x14]
     copy_rows 0
 .Lbitmap:
@@ -465,6 +492,11 @@ ipod55g_copy_shifted:
     bne     .Lcopy_partial
     cmp     r10, #7
     bhs     .Lseparate
+    /* Extended guard checked masks, bounds and aliases. */
+    cmp     r2, #640
+    moveq   r0, r11, lsr #27
+    cmpeq   r0, #2
+    beq     .Lsame_pitch
 .Lcopy_partial:
     /* Copy masked 16-bit pixels at the edges separately. */
     add     r10, r10, #1
@@ -698,6 +730,168 @@ ipod55g_cover_and_shifted:
     ldr     pc, =0xc5dcc
 .size ipod55g_cover_and_shifted, .-ipod55g_cover_and_shifted
 .ltorg
+
+/* 11d990, one aligned unshifted word. Retain native access order.
+ * Both reversals cancel for full masks. */
+.global ipod55g_single_column
+.type ipod55g_single_column,%function
+ipod55g_single_column:
+    cmn     r7, #1
+    cmpeq   r10, #640
+    ldreq   r1, [sp, #0x14]
+    cmpeq   r1, #640
+    moveq   r2, r9, lsr #27
+    cmpeq   r2, #2
+    moveq   r2, r11, lsr #27
+    cmpeq   r2, #2
+    bne     .Lcolumn_stock
+    sub     r1, r4, #1
+    cmp     r1, #239
+    bhi     .Lcolumn_stock
+    bic     r1, r9, #0xfe000000
+    bic     r2, r11, #0xfe000000
+    add     r1, r1, #0x25800
+    add     r2, r2, #0x25800
+    cmp     r1, #0x2000000
+    cmpls   r2, #0x2000000
+    bhi     .Lcolumn_stock
+.Lcolumn:
+    ldr     r1, [r11], #640
+    ldr     r2, [r9]
+    str     r1, [r9], #640
+    subs    r4, r4, #1
+    bne     .Lcolumn
+    mov     r0, #640
+    ldr     pc, =0x11d9d4
+.Lcolumn_stock:
+    ldr     pc, =0x11d9cc
+.ltorg
+.size ipod55g_single_column, .-ipod55g_single_column
+
+/* 109840 branches here after converting the ink once for mode 0x21.
+ * A byte of the packed mask selects two RGB565 pixels. Reuse the
+ * conversion only on white RAM pixels. Never reuse screen contents
+ * from another frame, or read outside the clipped destination. */
+.global ipod55g_black_text
+.type ipod55g_black_text, %function
+ipod55g_black_text:
+    cmp     r0, #0
+    ldreq   r1, [sp, #0x1c]
+    ldreq   r2, =0x1213a0
+    cmpeq   r1, r2
+    bne     .Ltext_native
+    sub     r1, r5, #1
+    cmp     r1, #239
+    bhi     .Ltext_native
+    sub     r1, r10, #1
+    cmp     r1, #320
+    bhs     .Ltext_native
+    ldr     r1, [sp, #0x20]
+    add     r1, r1, r10, lsl #1
+    cmp     r1, #640
+    ldreq   r2, [sp, #0x18]
+    bicseq  r2, r2, #4
+    bne     .Ltext_native
+    tst     r4, #1
+    moveq   r2, r4, lsr #25
+    cmpeq   r2, #8
+    bne     .Ltext_native
+    mla     r2, r5, r1, r4
+    cmp     r2, #0x12000000
+    bhi     .Ltext_native
+    adr     r3, ipod55g_text_pairs
+    mvn     lr, #0
+    mov     lr, lr, lsr #16
+.Ltext_row:
+    mov     ip, r6
+    ldrb    r8, [ip], #1
+    ldr     r7, [sp, #0x18]
+    mov     r9, r10
+    tst     r4, #2
+    beq     .Ltext_words
+    ldrh    r1, [r4]
+    cmp     r1, lr
+    bne     .Ltext_native
+    mov     r0, r8, lsr r7
+    ands    r0, r0, #15
+    ldrne   r1, [r3, r0, lsl #6]
+    strhne  r1, [r4], #2
+    addeq   r4, r4, #2
+    cmp     r7, #0
+    ldrbeq  r8, [ip], #1
+    eor     r7, r7, #4
+    sub     r9, r9, #1
+.Ltext_words:
+    cmp     r9, #2
+    blo     .Ltext_tail
+    cmp     r7, #0
+    beq     .Ltext_cross
+.Ltext_byte:
+    ldr     r1, [r4]
+    cmn     r1, #1
+    bne     .Ltext_resume
+    cmp     r8, #0
+    ldrne   r1, [r3, r8, lsl #2]
+    ldrb    r8, [ip], #1
+    strne   r1, [r4], #4
+    addeq   r4, r4, #4
+    sub     r9, r9, #2
+    cmp     r9, #1
+    bhi     .Ltext_byte
+    b       .Ltext_tail
+.Ltext_cross:
+    ldr     r1, [r4]
+    cmn     r1, #1
+    bne     .Ltext_resume
+    and     r0, r8, #15
+    ldrb    r8, [ip], #1
+    mov     r1, r8, lsr #4
+    orrs    r0, r1, r0, lsl #4
+    ldrne   r1, [r3, r0, lsl #2]
+    strne   r1, [r4], #4
+    addeq   r4, r4, #4
+    sub     r9, r9, #2
+    cmp     r9, #1
+    bhi     .Ltext_cross
+.Ltext_tail:
+    cmp     r9, #0
+    beq     .Ltext_next
+    ldrh    r1, [r4]
+    cmp     r1, lr
+    bne     .Ltext_resume
+    mov     r0, r8, lsr r7
+    ands    r0, r0, #15
+    ldrne   r1, [r3, r0, lsl #6]
+    strhne  r1, [r4], #2
+    addeq   r4, r4, #2
+.Ltext_next:
+    ldr     r1, [sp, #0x20]
+    add     r6, r6, r11
+    add     r4, r4, r1
+    subs    r5, r5, #1
+    bne     .Ltext_row
+    ldr     pc, =0x109924
+.Ltext_resume:
+    /* A coloured pair or tail still needs blending. Restore the current
+     * row base and native lookahead, then finish this and all later rows
+     * through Apple's existing pair test, odd tail and stride handling. */
+    str     r6, [sp, #0x10]
+    mov     r6, ip
+    ldr     pc, =0x109e28
+.Ltext_native:
+    ldr     pc, =0x109e70
+.ltorg
+.size ipod55g_black_text, .-ipod55g_black_text
+
+/* Unchanged coverage values from .Lshades. The high nibble comes
+ * first on the screen and therefore occupies the lower halfword. */
+.global ipod55g_text_pairs
+ipod55g_text_pairs:
+.irp first,0xffff,0xe75d,0xd6db,0xc659,0xb5d7,0xa555,0x94b3,0x8431,0x73af,0x632d,0x528b,0x4209,0x3187,0x2105,0x1083,0x0000
+    .irp second,0xffff,0xe75d,0xd6db,0xc659,0xb5d7,0xa555,0x94b3,0x8431,0x73af,0x632d,0x528b,0x4209,0x3187,0x2105,0x1083,0x0000
+        .hword \first, \second
+    .endr
+.endr
 
 .global ipod55g_render_end
 ipod55g_render_end:

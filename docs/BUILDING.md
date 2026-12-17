@@ -37,7 +37,7 @@ The layered 4G build and tests use these untracked inputs:
 - The r35 archive and its artifacts, required by the r36 performance builder.
 - The r36 archive and its artifacts, required by the r37–r51 disc-heading builder.
 - The r50 archive, the pinned reference for the r51 tuning comparison.
-- The r51 archive and artifacts in `build/ipod4g-r51-attempt-05/` for the r52–r64 previews.
+- The r51 archive and artifacts in `build/ipod4g-r51-attempt-05/` for the r52–r68 previews.
 
 A fresh clone needs the local fixture bundle in addition to the stock IPSW.
 The local migration manifest records the original copies and their hashes;
@@ -257,13 +257,13 @@ Choose a fresh output path. Builders refuse to overwrite existing evidence.
 
 For the local 4G previews, keep the released r51 package at the path in
 [release status](FIRMWARE_RELEASES.md). Use a new output path on each run.
-The shared builder defaults to r52. Pass `--revision 64` for the current preview.
-Use revisions 53 through 63 for earlier previews.
+The shared builder defaults to r52. Pass `--revision 68` for the current preview.
+Use revisions 53 through 67 for earlier previews.
 
 ```sh
-.venv/bin/python -B navigation_qol/r52_build.py --revision 64 --output build/local/ipod4g-r64.ipsw
-.venv/bin/python -B navigation_qol/verify_r52_package.py build/local/ipod4g-r64.ipsw --self-test
-.venv/bin/python -B clock_pomodoro/verify_release.py build/local/ipod4g-r64.ipsw
+.venv/bin/python -B navigation_qol/r52_build.py --revision 68 --output build/local/ipod4g-r68.ipsw
+.venv/bin/python -B navigation_qol/verify_r52_package.py build/local/ipod4g-r68.ipsw --self-test
+.venv/bin/python -B clock_pomodoro/verify_release.py build/local/ipod4g-r68.ipsw
 ```
 
 The preview package check rebuilds each overlay, limits each write to its assigned
@@ -313,8 +313,8 @@ working tree, so its Git HEAD alone cannot reproduce that import. Current
 releases depend on the retained snapshots and pinned inputs listed above;
 original import manifests describe the initial copy, not today's source tree.
 
-For 4G r37–r64 and 5.5G r33–r41, use `verification.json` and `source-rebuild.json`
-in the adjacent `.artifacts` directory. r55 through r64 also include
+For 4G r37–r68 and 5.5G r33–r51, use `verification.json` and `source-rebuild.json`
+in the adjacent `.artifacts` directory. r55 through r67 also include
 `independent-review.json` comparing each with its predecessor and
 `candidate-patches.json` for the two local patch profiles. The published profiles stay pinned to their releases. For r32, use
 `verification-final.json`. The 4G r36 receipt and frozen rebuild live at

@@ -1,4 +1,4 @@
-"""Build monochrome r52 through r64 over the exact released r51 firmware."""
+"""Build monochrome r52 through r68 over the exact released r51 firmware."""
 import argparse
 import hashlib
 import importlib.util
@@ -23,7 +23,7 @@ BASE_SHA = '076d2dbddaaa930bc2c0b13f654a5322e251626efbb3710b3e6e9c1101a04d26'
 IMAGE_SHA = 'd07829c545c7efb1b0d238aadb51d4a0f3b0f70727ae18e9f2b9c14e9d83ac6a'
 CODE, CODE_END, RAM = 0x366e00, 0x36c3b0, 0x14534800
 RAM_OLD = 0x1453465c
-REVISIONS = tuple(range(52,65))
+REVISIONS = tuple(range(52,69))
 
 
 def digest(data):
@@ -62,6 +62,17 @@ def compile_ui(root, exports, revision):
                         '-Wall', '-Wextra', '-Werror', '-c', str(ROOT / 'navigation_qol' / name),
                         '-o', str(obj)], check=True)
         objects.append(str(obj))
+    slide = ''
+    if revision >= 67:
+        obj = root / 'song_slide.o'
+        subprocess.run(['clang', '--target=armv4t-none-eabi', '-mcpu=arm7tdmi', '-marm',
+                        '-c', str(ROOT / 'navigation_qol/song_slide.S'), '-o', str(obj)], check=True)
+        objects.append(str(obj))
+        slide = ('slide_lookup = 0x63f30; slide_normal = 0xd0774; '
+                 'slide_show = 0xd0788; slide_apply = 0xd07f4;\n')
+    # Separate load segments avoid a 2.5 MiB hole in the host ELF.
+    dispatch = '.song_dispatch 0xe0e84 : AT(0) { *(.song_dispatch) } ' if revision >= 67 else ''
+    text_load = f'AT({CODE}) ' if revision >= 67 else ''
     script = root / 'ui.ld'
     required = ('queue_command', 'queue_token', 'queue_count', 'queue_title',
                 'queue_current', 'chrono_set', 'sleep_arm', 'sleep_available')
@@ -75,9 +86,9 @@ def compile_ui(root, exports, revision):
         required += ('queue_speaker',)
     if revision >= 62:
         required += ('recent_build',)
-    script.write_text('pomo_snapshot = 0x384104;\n' +
+    script.write_text('pomo_snapshot = 0x384104;\n' + slide +
                       ''.join(f'{name} = {exports[name]};\n' for name in required) +
-                      f'SECTIONS {{ .text {CODE} : {{ *(.text*) *(.rodata*) . = ALIGN(4); }} '
+                      f'SECTIONS {{ {dispatch}.text {CODE} : {text_load}{{ *(.text*) *(.rodata*) *(.song_slide) . = ALIGN(4); }} '
                       f'.bss {RAM} (NOLOAD) : {{ *(.bss*) *(COMMON) . = ALIGN(4); }} '
                       '.data : { *(.data*) } /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment*) } }\n'
                       'ASSERT(SIZEOF(.data) == 0, "unexpected UI initialized state")\n')
@@ -115,6 +126,23 @@ def install_ui(image, root, exports, revision):
     replace(0x4b0, RAM_OLD, end)
     replace(0x20428, 0xcd74c, 0xcd74c + end - RAM_OLD)
     replace(0x766b8, 0x00313572, int.from_bytes(f'r{revision}\0'.encode(), 'little'))
+    if revision >= 66:
+        # Opposite-direction reversal with a pending final timer event.
+        # r7 = elapsed_ms - duration_ms. Backdate the new start only while
+        # negative. A future start wraps the first unsigned elapsed sample.
+        # Even the full 32-bit microsecond interval times 125 after conversion
+        # to ms fits a signed word. MULS supplies N directly to ADDMI.
+        replace(0xd2ef0, 0xe0020791, 0xe0120791)
+        replace(0xd2ef4, 0xe0800182, 0x40800182)
+    if revision >= 67:
+        # The two Music UI show calls share one dispatch and return to e0eb0.
+        dispatch = ELFFile(io.BytesIO(raw)).get_section_by_name('.song_dispatch')
+        old = (0xe5901000, 0xe59120ac, 0xe0822001, 0x0a000003, 0xe59f11b8,
+               0xe1a0e00f, 0xe1a0f002, 0xea000002, 0xe59f11ac, 0xe1a0e00f, 0xe1a0f002)
+        if dispatch['sh_addr'] != 0xe0e84 or dispatch['sh_size'] != len(old) * 4:
+            raise ValueError('invalid song panel dispatch')
+        for i, original in enumerate(old):
+            replace(0xe0e84 + i * 4, original, word(dispatch.data(), i * 4))
     if search_pin:
         # Vacant 260a immediately follows the Clock shortcuts. Extend
         # their getter by one key and route writes to Apple's toggle.
@@ -198,7 +226,8 @@ def transform(base, root, revision=52):
         path.mkdir()
         if module is r52_queue:
             result = module.install(image, path, revised=revision >= 54, speaker=revision >= 59,
-                                    plain=revision >= 60)
+                                    plain=revision >= 60, resume=revision >= 65,
+                                    keyed=revision >= 68)
         elif module is r52_chrono:
             result = module.install(image, path, revised=revision >= 54, recent=revision >= 62,
                                     scan=revision >= 64)
@@ -210,6 +239,11 @@ def transform(base, root, revision=52):
             if key.endswith('-symbols.json'):
                 exports.update(json.loads(data))
         artifacts.update(result)
+    if revision >= 68:
+        import slide_priority
+        path = root / 'slide_priority'
+        path.mkdir()
+        artifacts.update(slide_priority.install(image, path))
     files, usage = install_ui(image, root, exports, revision)
     artifacts.update(files)
     if len(image) != len(base) or image[-4:] != base[-4:]:

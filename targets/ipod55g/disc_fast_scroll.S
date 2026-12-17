@@ -52,3 +52,19 @@ discs_fast_destroy_hook:
     ldr pc, 5f
 5:  .word 0x23bab8
 .size discs_fast_destroy_hook, .-discs_fast_destroy_hook
+
+/* Only the list vtable at 677290 installs this entry. Avoid a C frame
+ * on ordinary deliveries. Reserve the gesture path for Songs with the
+ * 0x40 high byte in STOCK_START_ROW. The C handler checks ownership. */
+.global discs_fast_event
+.type discs_fast_event,%function
+discs_fast_event:
+    ldrh    r2, [r0, #0x1c]
+    ldr     r3, =0x6381
+    cmp     r2, r3
+    ldrbeq  r2, [r0, #0xff]
+    cmpeq   r2, #0x40
+    beq     discs_fast_active_event
+    ldr     pc, =0x23b704
+.ltorg
+.size discs_fast_event, .-discs_fast_event

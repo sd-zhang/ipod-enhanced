@@ -99,7 +99,7 @@ def verify(candidate, alac_library=None, alac_outgoing=None, alac_incoming=None)
                    ('alac-native-boundaries', 'gapless/verify_alac_boundaries.py', native_args),
                    ('alac-output', 'gapless/tests/alac_output.py', output_args)]
     revision = load_image(candidate)[0x766b8:0x766bc]
-    preview = revision in (b'r52\0', b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0')
+    preview = revision in (b'r52\0', b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
     if preview:
         # Historical package validators pin exact overlay hashes. Validate
         # those against the pinned, immutable parent, then the full preview
@@ -113,15 +113,23 @@ def verify(candidate, alac_library=None, alac_outgoing=None, alac_incoming=None)
                    ('r52-audio', 'gapless/tests/r52_audio.py', [candidate])]
         checks += [('r52-' + name, 'navigation_qol/verify_r52_' + name + '.py', [candidate])
                    for name in ('wheel', 'chrono', 'queue', 'sleep', 'ui')]
-        if revision in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if revision == b'r68\0':
+            checks.append(('r68-slide-priority', 'navigation_qol/verify_slide_priority.py', [candidate]))
+        if revision in (b'r67\0', b'r68\0'):
+            checks.append(('r67-song-slide', 'navigation_qol/verify_song_slide.py', [candidate]))
+        if revision in (b'r66\0', b'r67\0', b'r68\0'):
+            checks.append(('r66-slide', 'navigation_qol/verify_slide.py', [candidate]))
+        if revision in (b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
+            checks.append(('r65-usb-queue', 'navigation_qol/verify_usb_resume.py', [candidate]))
+        if revision in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             checks.append(('r54-ui', 'navigation_qol/verify_r54.py', [candidate]))
-        if revision in (b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if revision in (b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             checks.append(('r55-ui', 'navigation_qol/verify_r55.py', [candidate]))
-        if revision in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if revision in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             checks.append(('r56-ui', 'navigation_qol/verify_r56.py', [candidate]))
-        if revision in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if revision in (b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             checks.append(('r57-ui', 'navigation_qol/verify_r57.py', [candidate]))
-        if revision in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+        if revision in (b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
             checks.append(('r58-ui', 'navigation_qol/verify_r58.py', [candidate]))
     results = []
 

@@ -6,8 +6,8 @@ The published [patches](../README.md#tested-compatibility) are 4G r51 and
 
 | Target | Published | Current preview | Host validation | Device report |
 | --- | --- | --- | --- | --- |
-| Monochrome 4G | [r51](#published-monochrome-4g-release) | [3.1.1 / r64](#current-monochrome-4g-candidate) | 597 tests across 87 suites including 11 parent checks | r64 unflashed. A previous r59 installation was incomplete. |
-| Late-2006 5.5G | [r25](#55g-r25) | [1.3 / r41](#55g-r41) | 393 passed, one legacy test skipped | Substantial improvement reported. No device timings for r41. |
+| Monochrome 4G | [r51](#published-monochrome-4g-release) | [3.1.1 / r68](#current-monochrome-4g-candidate) | 640 tests across 91 suites including 11 parent checks | r68 unflashed. The r67 fix for the cut to Now Playing also awaits a device test. |
+| Late-2006 5.5G | [r25](#55g-r25) | [1.3 / r51](#55g-r51) | 452 tests, one legacy test skipped | r51 unflashed. r48 restored playback state but lacked artwork. The r49 artwork fix and r50 queue changes also await a device test. |
 
 Both previews rebuilt exactly from frozen sources. Settings → About
 shows the revision. Apple's updater identifiers remain unchanged.
@@ -61,6 +61,131 @@ input latency. Both builds still need [hardware checks](KNOWN_ISSUES.md).
 ## Current monochrome 4G candidate
 
 ```text
+build/ipod4g-r68-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r68.ipsw
+SHA-256 9af7fcba994e35c74e365484c8a887d951c126936d9156b41d1d7d863d47eabd
+OSOS SHA-256 6d60dc68464b0cf4f04026762e3a92bda1a77b803f0fced85a86c8311bbe5f04
+```
+
+r68 lets a moving slide share the processor with audio decoding, ahead of file
+and disk work, while enough decoded audio is waiting. The
+[slide loan](../navigation_qol/README.md#slide-priority-and-decoded-audio)
+ends at the next message in the last four seconds of a song, with fewer than 12
+decoded slots or when the level falls. Only MP3 and AAC use it. The PCM queue
+stays ahead, and no other task's priority changes. A paused song borrows
+without these checks because nothing is draining. The 20 new tests run Apple's
+kernel, slide start and slide stop. They include a decoder that gets no time at
+all during the loan. They cannot show how the slide looks on a device.
+
+r68 also marks the shuffle keys of a queue restored after USB eject. In r65
+to r67 that queue refused Play Next, Remove and the other Playing Next edits.
+
+All 91 suites passed, including the 12 gapless suites. The 262-file frozen
+rebuild matched, and r64 to r67 still rebuild to their recorded hashes.
+Three installer tests passed on disposable images. Local patch profiles
+have not been checked for r68.
+
+Use attempt 05. Attempts 01 to 04 are superseded. Independent review found that
+attempt 03 passed its checks but could leave the interface at the raised
+priority after another task cancelled a slide. It could also change the wrong
+decoder task and lend with an almost empty eight-slot ring. Attempts 01 and 02
+share that design and keep their failed receipts. Attempt 04 fixed those faults,
+but a slide cancelled while it started could still borrow for up to 600 ms.
+Attempt 05 reads Apple's own active byte instead of a separate flag. The new
+cancellation tests fail on attempt 04.
+
+### 4G r67
+
+```text
+build/ipod4g-r67-attempt-03/iPod_4.3.1.1-gapless-navigation-complete-r67.ipsw
+SHA-256 a16d8ad96cf5082563a6291940dfa4542d0f02572d46417c80288986f4b09588
+OSOS SHA-256 990070fd79fa37c8c290c5618a32a7cd7e3745d40622c410cb42deda0252e52b
+```
+
+r67 keeps the slide into Now Playing when a queued playback update asks
+to show the currently selected panel. The [song selection replay](../navigation_qol/README.md#opening-a-song-from-a-settled-list)
+reproduced the immediate cut on stock and r66 from a settled Songs list.
+The host controlled when the native playback message arrived. On r67
+both panels retained all 11 positions along the 300 ms curve across
+24 delivery schedules. Separate checks with the packaged Now Playing
+widgets confirmed that an actual panel change still cancels the slide.
+The reported device has yet to confirm the cause.
+
+Attempt 03 supersedes the first two local r67 builds. Both panels can
+have visible flags on first reveal. The final build uses Apple's selection
+to resolve that case and skips a second search for a hidden panel.
+The independent comparison with r66 found one 44-byte dispatch block, a
+124-byte routine, the About revision and the firmware checksum. The
+OS image size and startup RAM allocation stayed fixed. The 258-file
+frozen rebuild matched. Both local patch variants passed reconstruction
+and wrong-input checks. Three installer tests passed on disposable images.
+Additional simulated upgrades from r65, r66 and both earlier r67 attempts
+preserved the partition map, music area and updater marks. A second
+install left each image byte-identical.
+
+### 4G r66
+
+```text
+build/ipod4g-r66-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r66.ipsw
+SHA-256 8fc18fd08e4974fc75eaa5c5f902b478ba18c2b292ef6b91643cca36bbb0337b
+OSOS SHA-256 b3d2e9701a482ee54535b94f33cc45335324476997765f49e326e4cf197eda74
+```
+
+r66 passed 612 tests across 89 suites including 11 parent checks.
+It restores a full slide when reversing a transition whose final timer
+event is overdue. In a native replay at 301 ms, stock and r65 finished
+on the first frame. r66 followed the normal 300 ms curve. Across all four
+directions, the controller matched stock at all 1,204 reversal times from
+0 through 300 ms and restored the full slide at all 240 overdue times
+from 301 through 360 ms. The host supplied the clock, timer delivery and
+display services. An independent comparison with r65 found only two
+changed ARM instructions, the About
+revision and the firmware checksum. No added code space or RAM is needed.
+
+The 256-file frozen rebuild matched. Both local patch profiles passed
+reconstruction and wrong-input checks. Three installer tests used disposable
+disk images. [Device confirmation](KNOWN_ISSUES.md) is pending.
+
+### 4G r65
+
+```text
+build/ipod4g-r65-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r65.ipsw
+SHA-256 3e7d8b6c5c27b7248956d69d24a8b4946c4b37f66f3dd93fdeb33a7d5f812020
+OSOS SHA-256 ec0522abf06f54d3a2e216843109cc242651e5875f1463dd7a832ba6a312e0c0
+```
+
+r65 passed 608 tests across 88 suites including 11 parent checks.
+It restores [Now Playing after USB eject](USER_GUIDE.md#after-usb-eject-on-both-local-previews).
+Native tests followed a saved 2:37 position to the Play request and restored
+900 of 1,000 queued songs after the library changed. They also covered
+duplicate songs, shuffle exclusions, failed imports and a newer selection.
+
+Building a 1,000-row ordered entry-ID index took 7,075 emulated ARM
+instructions, down from 410,575. This measures the index step alone.
+USB return time and song-opening latency need device measurements.
+
+Attempt 05 supersedes attempt 02. It stops copying at the first failed
+append and leaves a newer selection alone if the player changes during
+restore. The comparison below uses the same simulated library and native
+playlist listeners on both builds. Counts exclude physical disk access.
+
+| 4G ARM instructions | Attempt 02 | Attempt 05 |
+| --- | ---: | ---: |
+| Copy 256 visible songs, 1 playlist listener | 194,694 | 141,954 |
+| Same queue, 3 playlist listeners | 262,278 | 152,706 |
+| Same queue, 32 playlist listeners | 1,242,246 | 308,610 |
+| USB capture and return, 1,000 songs, 3 listeners | 1,263,975 | 864,033 |
+
+A separate comparison matched Apple's callback order and memory changes
+across 96 listener configurations with 275 custom callback invocations.
+The 255-file frozen rebuild matched the candidate. Both local patch
+profiles passed reconstruction and wrong-input checks. Three installer
+tests ran on disposable disk images. The independent r64 comparison
+accounted for the revision, seven new calls, the queue code, relocated
+calls and constants, and the OS checksum.
+
+### 4G r64
+
+```text
 build/ipod4g-r64-attempt-01/iPod_4.3.1.1-gapless-navigation-complete-r64.ipsw
 SHA-256 c686b31966f53fc311fd6c42afa47b05ef42f2a2d55880b8c048b388c65c3a59
 OSOS SHA-256 a62dea51b994f5311ed22f09f31154bdbe22896c55734e62bcbc30e7d242aee9
@@ -94,7 +219,7 @@ matched r63 across 48 paired synthetic libraries.
 
 ### Earlier 4G preview checks
 
-The [navigation reference](../navigation_qol/README.md#4g-r52r64-previews)
+The [navigation reference](../navigation_qol/README.md#4g-r52r68-previews)
 covers the implementation. Each build retained the 3,735,552-byte r51 OS
 size. Counts include 11 package suites for the pinned r51 parent. Frozen
 rebuilds matched the archive and 65 artifacts. Both regular and Rev A
@@ -102,6 +227,7 @@ patches passed local reconstruction checks from r55 onward.
 
 | Revision | Suites | Tests | Frozen files | Coverage and changes |
 | --- | ---: | ---: | ---: | --- |
+| r64 | 87 | 597 | 251 | End of Disc and faster album browsing. |
 | r63 | 87 | 593 | 251 | Full Track and Album labels. Album leaves three pixels before the next icon. Playback and timer code match r62. |
 | r62 | 87 | 593 | 251 | Recently Added selection, ordering, shortcut, Play, Hold and return position. Existing menu rows unchanged. |
 | r61 | 87 | 590 | 250 | Sleep Timer indicator and stopped selection after expiry. Sorted forward queues qualify for End of Album after validation. |
@@ -252,6 +378,328 @@ contains `verification.json`, `source-rebuild.json`, `independent-review.json`,
 `source-integrity-audit.json` and `installer-offline-audit.json`.
 
 ## 5.5G candidate and diagnostics
+
+### 5.5G r51
+
+```text
+build/ipod55g-oemplus-r51-attempt-06/iPod_25.1.3-oemplus-r51.ipsw
+SHA-256 6a017206f2b45e907320ffb945fb2e6363f147ff4223a99c937541def9273126
+OSOS SHA-256 ca19b2001fe838adc5b4fb46c151654d987b427562622bb3555dfbb23b652e70
+```
+
+r51 lets a moving slide share the processor with audio decoding under the same
+[audio limits](../targets/ipod55g/README.md#r51-slide-priority-and-decoded-audio)
+as 4G r68. It also holds the two Music events that interrupted both d24
+openings until the slide ends or the first message after 600 ms. Replaying
+the d24 times without those two events ended the Album slide at 376 ms instead
+of 654 ms. Songs still drew only three steps, so that change alone does not
+make it smooth.
+
+Two queue errors are corrected. Starting all Songs with a cold filter cache
+could add movies and TV shows, because the r45 block copy skipped Apple's
+media masks. A queue playing in list order was lost after USB eject if
+Shuffle was set in Settings. The new tests fail on r50 in both cases.
+
+Seven native instruction words differ from r50. The packaged OS grew by 2,048
+bytes and its frozen rebuild matched. Simulated installation and rollback passed
+on disposable images. Patch checks have not been run for r51.
+
+Use attempt 06. Attempts 01 to 04 are superseded for the scheduling faults
+described under 4G r68. Attempts 01 to 03 could also keep Now Playing updates
+waiting without a limit. In attempt 04 the limit could be missed while slide
+timers kept arriving, and an update could wait for an unrelated message if
+another task cancelled the slide as it arrived. Attempt 05 fixed both, but its
+wake-up used Apple's event constructor, which writes through address 0 when
+memory runs out. Attempt 06 wakes the interface without allocating anything.
+
+### 5.5G r50
+
+```text
+build/ipod55g-oemplus-r50-attempt-02/iPod_25.1.3-oemplus-r50.ipsw
+SHA-256 f206fd53f92b842af0bc3092efb2c94eba778c670a101238c622acbc4362fbae
+OSOS SHA-256 f7dc7452c0f2524f85a95669cad8f43a219f54336183c09b7d54bf03f659cf05
+```
+
+After a successful import, Apple marks the library ready. In r49 this
+disabled the bulk copy and every inserted track notified every playlist.
+Earlier Songs tests left the flag clear. r50 lets Apple set any pending
+playlist flags, then skips redundant notifications while all active
+listeners have the expected callbacks and state. A changed listener or
+pending update sends the event through Apple’s dispatcher.
+
+The native Songs queue test counts emulated ARM instructions through
+selection, including playlist creation and pool refills. The library was
+ready in all six cases.
+
+| Songs | Playlist listeners | r49 | r50 | Playlist callbacks, r49 → r50 |
+| ---: | ---: | ---: | ---: | ---: |
+| 40 | 1 | 42,131 | 12,479 | 40 → 0 |
+| 40 | 3 | 51,882 | 13,146 | 120 → 3 |
+| 40 | 32 | 193,286 | 20,113 | 1,280 → 32 |
+| 1,000 | 1 | 981,076 | 224,622 | 1,000 → 0 |
+| 1,000 | 3 | 1,223,147 | 229,579 | 3,000 → 3 |
+| 1,000 | 32 | 4,733,191 | 298,634 | 32,000 → 32 |
+
+With the flag clear and one listener, the 40-song case rose from 11,925
+to 11,935 instructions and the 1,000-song case from 212,340 to 212,686.
+These tests exclude the slide and device I/O. The packaged OS remains
+8,034,304 bytes and retains r49's USB resume and paused artwork request.
+
+Three cached filters selected 33, 333 and 370 of the 1,000 songs. Every
+queue entry matched r49. A custom append callback reversed the remaining
+source order on the first insert. Both versions delivered all 1,000 appends
+and selected the same entry. Across 256 listener configurations, 768
+track notifications matched stock in return values, callback logs and
+resulting memory, including 627 calls to custom listeners.
+
+Offline installation, repeat installation and rollback passed from stock,
+r25, r41, r47, r48, r49 and d24.
+
+### 5.5G r49
+
+```text
+build/ipod55g-oemplus-r49-attempt-02/iPod_25.1.3-oemplus-r49.ipsw
+SHA-256 b8887db82bafcc4ceb38dd388ed126f4a8dca4a9d49c56a24c76ad4966145e0c
+OSOS SHA-256 1b8329d4220c44b37f2fd795a8173941f2eb98714b7b53d9b93716854b993f1f
+```
+
+r49 waits for Apple's artwork providers to restart before restoring the
+USB queue. It requests the selected song's cover while playback stays
+paused. The native host tests followed the request to the artwork worker
+and checked the selected ID after deletion and shuffle. A separate replay
+supplied late artwork handles and observed both sizes redraw at the same
+elapsed time. Actual cover loading after eject still needs a device test.
+
+### 5.5G r48
+
+```text
+build/ipod55g-oemplus-r48-attempt-02/iPod_25.1.3-oemplus-r48.ipsw
+SHA-256 4b1153f4a8667f3fea8244240ced9d3bdb6ad4e06fd88dcfaa721d46910fddda
+OSOS SHA-256 de9fa6ce14f4a35d36a451fa8ba23532a5c8d90d49afc7da8289b40d2efda2ba
+```
+
+r48 adds [USB queue restoration](../targets/ipod55g/README.md#usb-queue-restoration)
+after the unchanged r47 extension. Four native calls handle capture, disk
+mode, successful database import and return to Music. The snapshot stays
+in RAM and adds no files to the iPod.
+
+The host replay checked the whole queue, the active occurrence in Shuffle,
+the position passed to Play, and the next surviving song after a deletion.
+Failure cases included a partial import, damaged snapshot and failed
+insertion. The installer simulation preserved the firmware suffix across
+upgrade and rollback. On hardware, USB resume appeared to work but the
+Now Playing cover was missing after eject.
+
+### 5.5G r47
+
+```text
+build/ipod55g-oemplus-r47-attempt-03/iPod_25.1.3-oemplus-r47.ipsw
+SHA-256 7eb2f3a5cd702366f60aa44e6e8c39881a59f00f80bcfa9722b6c62867c0ff85
+OSOS SHA-256 5590b0000355951fe71b5f7100e89a0b87a3cdb5317e33ce9d1c43d54c3e5ece
+```
+
+r47 includes r46 and [combines repeated bitmap updates](../targets/ipod55g/README.md#r47-music-refreshes-during-song-selection)
+while opening a song. It retains each Music event, the first pair of
+bitmap updates in each group, every list update and every timer reset.
+The 30 ms slide timer, display transfers and audio path are unchanged.
+
+| Replay with nine listeners | r46 property updates | r47 property updates | r46 ARM instructions | r47 ARM instructions |
+| --- | ---: | ---: | ---: | ---: |
+| Songs, five refreshes | 15 | 9 | 11,966 | 8,356 |
+| Album, three refreshes | 9 | 5 | 7,180 | 4,725 |
+
+The host supplied the queue contents, clock and listeners. Counts cover
+dispatch hooks and the refresh burst, excluding the initial screen and
+unrelated handler bodies. The empty and alternate queue fixtures retained
+all notifications and added up to 520 instructions across five events.
+A second replay through the native task loop included the selection call,
+a window update and two subsequent refreshes. Both later refreshes ran
+in full. Across 1,024 dispatch comparisons, the ARM registers and flags
+matched r46. The dispatch hook took 11 to 29 instructions including the
+branch, replacing one load. The [d24 device timings](KNOWN_ISSUES.md#performance-and-playback-limits)
+predate this change.
+
+The loaded extent grew by 604 bytes within the same allocation. Only About
+changed among 2,257 resources. The frozen IPSW and ELF matched. A local
+patch rebuilt the IPSW and rejected r46 as input. The offline d24 upgrade
+and rollback preserved the other images and restored the original bytes.
+
+### 5.5G r46
+
+```text
+build/ipod55g-oemplus-r46-attempt-03/iPod_25.1.3-oemplus-r46.ipsw
+SHA-256 368bf74f207d22b379e7d05df5526da232535a9c6f78e421f7bfd750181520aa
+OSOS SHA-256 7fcec1c96b834df584219ad8c7f9c15acb8b88c4eac53fb7e01115ba003192e3
+```
+
+r46 includes r45 and shortens the [first next-song lookup](../targets/ipod55g/README.md#r46-first-successor-lookup).
+Apple builds a table of queue entries by ID. When the IDs already increase
+strictly, one pass proves the table is in order. Other orders, duplicate
+IDs and other sort modes still use Apple's sort.
+
+| Songs, 11,013 rows, selected row 6,709 | r44 ARM instructions | r45 | r46 |
+| --- | ---: | ---: | ---: |
+| Select song through the player handoff | 8,519,937 | 2,776,095 | 2,776,095 |
+| First next-song lookup | 7,145,910 | 7,311,166 | 560,255 |
+| Combined | 15,665,847 | 10,087,261 | 3,336,350 |
+| Repeat the lookup | 1,057 | 1,057 | 1,057 |
+
+The host invoked the lookup explicitly after selection. The combined
+count includes the reverse index work deferred in r45. The fixture
+supplies storage, locks, the old queue release and the audio boundary.
+The [d23 recording](KNOWN_ISSUES.md#performance-and-playback-limits)
+does not establish when that lookup ran on the iPod.
+
+All 330 queue comparisons with r44 matched, including allocation failures,
+changed listeners and missing entries. The ID checks matched r45 on 168
+arrays and preserved the fallback inputs at the 65,535-entry limit,
+across inversions and for 12 other selectors. The logical OS grew by
+112 bytes within the existing allocation. Only About changed among
+2,257 resources. The frozen IPSW and ELF matched. A local patch rebuilt
+the IPSW exactly and rejected r45 as input. An offline d23 installation
+and rollback preserved the other images and restored the original bytes.
+
+### 5.5G r45
+
+```text
+build/ipod55g-oemplus-r45-attempt-01/iPod_25.1.3-oemplus-r45.ipsw
+SHA-256 7dd6d9efb78eef9f09f9e70b31bffe0f6f2f21077b10304c401aec5229d2cafc
+OSOS SHA-256 0cb5563bad55613b6236c2de763e4fb31f93c66a2b59ba78f84fea19c8d0374b
+```
+
+r45 [copies ordinary Songs entries in small groups](../targets/ipod55g/README.md#r45-songs-queue-and-selected-row)
+within Apple's existing allocation blocks. It checks the two stock
+listeners, query and empty indexes before each group. Refills and live
+callbacks still run through the native loop. The entire queue is ready
+before playback. Selecting an unshuffled song can use its forward position
+and leave reverse indexing until a caller requests it.
+
+| Queue copy and selected position | r44 ARM instructions | r45 and r46 |
+| --- | ---: | ---: |
+| Songs, 11,013 rows, warm cache, ordered allocation | 8,516,461 | 2,772,799 |
+| Songs, 11,013 rows, cold cache, mixed allocation | 11,171,390 | 2,816,899 |
+| Album, 20 of 11,013 rows, warm cache | 289,476 | 289,127 |
+
+This narrower test uses a live database owner on both sides, correcting
+the placeholder in the earlier r44 fixture. Mixed allocation can move
+2.27 million instructions of reverse indexing to a later request.
+Neither comparison measures device time.
+
+### 5.5G r44
+
+```text
+build/ipod55g-oemplus-r44-attempt-01/iPod_25.1.3-oemplus-r44.ipsw
+SHA-256 67f9ddf81a6dc87d72b5560f77a7b87acbbda60881c488cbc28e3e1dfb3b441c
+OSOS SHA-256 29db9d71166156f79e91961cb22d70a8b675eca579a9352f6de6f0a137ae7d0f
+```
+
+r44 reduces work during [queue construction](../targets/ipod55g/README.md#r44-song-opening)
+and [listener delivery](../targets/ipod55g/README.md#shared-drawing-routines).
+It keeps the full queue, selected entry and notifications. It has no d23
+logging. Slide timing, display waits and playback controls are unchanged.
+
+| Queue copy and selected entry lookup on the host | r43 ARM instructions | r44 ARM instructions |
+| --- | ---: | ---: |
+| Songs, 11,013 rows, cold cache and mixed allocation order | 11,762,099 | 11,193,412 |
+| Songs, 11,013 rows, warm cache and ordered allocation | 9,107,170 | 8,538,483 |
+| Album, 20 of 11,013 rows, warm cache | 609,192 | 289,512 |
+| Album, 20 of 1,024 rows, cold cache | 336,574 | 335,771 |
+
+These synthetic libraries match the row counts of the two [d23 openings](KNOWN_ISSUES.md#performance-and-playback-limits)
+in the first three cases. The cache state and allocation order on the iPod
+are unknown. The album shortcut helps when the query has already marked
+excluded tracks. A cold query still evaluates each track.
+
+All 192 queue comparisons preserved the selected entry, order, query
+state and listener arguments. A callback that replaced the source order
+and populated a destination index affected the next row as expected.
+Another 150 cases covered sparse tables, metadata checks, shrinking lists
+and cache resets. All 5,223 listener visits matched stock and r43 in 526
+cases with live edits and nested notifications.
+
+Only About changed among 2,257 resources. The logical OS grew by 560 bytes
+within the existing allocation. The frozen IPSW and ELF matched. The
+local patch reproduced the IPSW and rejected r43 as input. A simulated
+d23 upgrade preserved the remaining firmware images, wrote nothing on
+repeat installation and restored the entire test partition on rollback.
+
+### 5.5G r43
+
+```text
+build/ipod55g-oemplus-r43-attempt-01/iPod_25.1.3-oemplus-r43.ipsw
+SHA-256 854cbc25ba39ca97bcd5e17bc74662562629902de9a63f1735ee1cd2f7150923
+OSOS SHA-256 84be702e85636a12c0d68294e9be786272d515f1ab7d608495b7971dca8757a4
+```
+
+r43 speeds up [text drawing and list notifications](../targets/ipod55g/README.md#shared-drawing-routines).
+It uses precomputed shades for black text on white and checks the current
+background before applying them. Wheel thresholds, popup behavior, slide
+timing and display waits are unchanged. This build has no d22 logging.
+
+| Host comparison | r42 ARM instructions | r43 ARM instructions |
+| --- | ---: | ---: |
+| Nine song titles | 443,079 | 314,949 |
+| Six menu labels | 197,979 | 140,186 |
+| Nine titles with highlight and overlay | 493,808 | 423,746 |
+| Text across 57 simulated list updates | 21,480,503 | 16,213,077 |
+| Repeated popup hide, 36 listener visits | 9,825 | 8,469 |
+
+The list replay used the 57 movement requests from the [d22 trace](KNOWN_ISSUES.md#performance-and-playback-limits)
+with sample titles and a simulated highlight. Measuring and drawing text
+took 24.5% fewer instructions in total. Widths and pixels matched r42 in
+all 67 examples, including seven partial redraws. This measures only the
+text portion of a redraw. Device latency and frame rate remain unmeasured
+on r43.
+
+Additional comparisons covered 1,572 glyph masks, 480 memory boundary
+cases, 411 listener groups, 20 wheel schedules and 144 display updates.
+Frame pixels, transfer ranges
+and wait counts matched r42. In 526 tests of callbacks that added or
+removed listeners, including nested broadcasts, all 5,223 visits matched
+stock and r42. The glyph, boundary, callback and popup hide tests also
+passed on Unicorn's ARMv4T model.
+
+Only About changed among 2,257 resources.
+The logical OS grew by 1,488 bytes and its allocation by 2,048 bytes.
+The frozen IPSW and ELF matched. The local patch reproduced the IPSW and
+rejected r42 as input. A simulated upgrade from d22 required no write on
+repeat installation and restored d22 exactly on rollback.
+
+### 5.5G r42
+
+```text
+build/ipod55g-oemplus-r42-attempt-01/iPod_25.1.3-oemplus-r42.ipsw
+SHA-256 e49af6adfcac257690581c04cb6bec6c6d9b4e75244a5402c64afea88706e8a9
+OSOS SHA-256 6b20b8c9209ee53a010fb356a1f08b521450a6f9617de19d0bcc39bc349a76ae
+```
+
+r42 [reduces the work per row](../targets/ipod55g/README.md#shared-drawing-routines)
+when a slide splits the screen unevenly. It also avoids entering the
+disc gesture handler on ordinary list events. Display synchronization,
+animation timing, queue creation and playback are unchanged.
+
+| Host comparison | r41 ARM instructions | r42 ARM instructions |
+| --- | ---: | ---: |
+| Median forward slide step, 320 × 216 | 15,940 | 12,457 |
+| Most expensive forward step, 320 × 216 | 21,326 | 12,563 |
+| Album replay, including display callbacks | 53,642 | 48,494 |
+| Songs replay, including display callbacks | 70,575 | 61,983 |
+| 33 broadcasts to nine lists, one matching ID each | 34,749 | 31,779 |
+
+The first two rows sample each millisecond from 0 through 300 with
+display services supplied. Across both directions and both clip heights,
+all 1,204 frames matched r41 and every sample executed fewer instructions.
+The two replays use [r41's sample times](#55g-r41) and an idle display.
+The host supplies I/O. These counts exclude the work before the slide
+and cannot predict panel frame rate. See the
+[timing analysis](KNOWN_ISSUES.md#performance-and-playback-limits).
+
+The checks also compared 1,204 repaints, 1,333 copy cases, 144 simulated
+display updates and 411 listener groups. The logical OS grew by 240 bytes
+within the existing allocation. Only About changed among 2,257 resources.
+The frozen IPSW and ELF matched. The local patch reproduced the IPSW
+and rejected r41 as input. A simulated upgrade from r41 preserved the
+firmware suffix, a repeat required no write and rollback restored r41.
 
 ### 5.5G r41
 
@@ -520,6 +968,53 @@ native heap. A synthetic load retained all four song starts. At the same
 supplied deadlines, r38 and d21 drew identical frames. Recording added
 2.3–2.4% to the isolated animation instruction count. Physical display
 timing and overhead on the device remain unmeasured.
+
+d22 is a local diagnostic based on r42. It times wheel
+delivery, list movement, painting, display locks, pixel transfers and
+the update worker. The rolling log saves after three seconds paused.
+It cannot observe the physical panel refresh. The [host tests](KNOWN_ISSUES.md#performance-and-playback-limits)
+matched r42 on 20 wheel input schedules and 144 frames. The archive
+and ELF rebuilt exactly. The host passed 284 feature tests, 24 alarm
+tests and the memory arena check, with one legacy skip. The production
+verifier rejects the diagnostic hooks. Recording added 11–12% to ARM
+instruction counts for simulated slides with display callbacks. This
+does not predict elapsed time on the device.
+
+Two identical reads of the [d22 device log](KNOWN_ISSUES.md#performance-and-playback-limits)
+retained 4,096 UI records, 256 display worker records and two engine
+events. Both rolling buffers wrapped. The surviving UI trace includes
+one song selection and the preceding 88 wheel events. Device timing
+for the production r42 image remains unverified.
+
+d23 is a local diagnostic based on r43. It separates queue construction,
+cache probes, loading, player notifications and Now Playing refresh.
+It also records directed message handlers and slide displacement before
+display submission. This lets the reader distinguish the first moving
+repaint from the first timer step.
+
+The frozen archive and ELF matched. The host passed 288 packaged feature
+tests with one legacy skip, 24 alarm tests and the memory arena check.
+All 93 timing hooks preserved the tested register and stack state.
+Frames, transfers and wait counts matched r43 on 144 updates. Tracing
+added 4.7–4.9% to the isolated slide instruction count. Two matching reads
+of the [d23 device log](KNOWN_ISSUES.md#performance-and-playback-limits)
+retained 781 UI records, four engine events and eight display worker
+records without wrapping. Device tracing overhead remains unmeasured.
+
+d24 is a private diagnostic based on r46. It records the Music event
+and refresh caller, times each of the two bitmap notifications and
+distinguishes the two list updates. It also separates drawing setup,
+each half of the slide, waiting for the display channel and submitting
+the transfer. It retains Apple's 30 ms timer and every notification.
+See the [d23 and d24 timings](KNOWN_ISSUES.md#performance-and-playback-limits).
+
+The frozen archive and ELF matched. The host passed 291 feature tests
+with one legacy skip, 24 alarm tests and the memory arena check. All
+118 hooks preserved the tested registers, flags and stack. Frame data,
+transfers and wait counts matched r46 on 144 simulated updates. The
+reader identified a 200 ms delay injected separately into each of six
+stages. Tracing the 114-pixel step with a busy display channel added
+1,471 instructions to 13,539 on the host. Device overhead is unknown.
 
 ### 5.5G r35
 

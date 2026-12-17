@@ -56,6 +56,9 @@ RANDOM_FIXTURES = {
     "navigation_qol/verify_hotpaths.py",
     "navigation_qol/verify_playlist_cache.py",
     "navigation_qol/verify_tuning.py",
+    # Seeds 0–399 replay slide timing, task cancellation and audio buffer levels.
+    "navigation_qol/verify_slide_priority.py",
+    "targets/ipod55g/test_slide_priority_native.py",
     # Fixed seeds supply background pixels, bitmap data and RAM copy canaries.
     "targets/ipod55g/test_bitmap_native.py",
     "targets/ipod55g/test_playlist_cache_native.py",

@@ -4,6 +4,7 @@ Kernel, disk and hardware boundaries remain supplied. A pass is host evidence,
 not a device boot, rendering or timing report. Requires Unicorn JIT permission.
 """
 import argparse
+import gc
 import hashlib
 import json
 import subprocess
@@ -54,6 +55,8 @@ def main():
         from test_disc_render_native import DiscRenderNative
         from test_render_native import RenderNative
         from test_ui_fast_native import UIWork
+        from test_usb_resume_native import USBResume
+        from test_slide_priority_native import SlidePriority
         from test_bitmap_native import ArtworkNative, BitmapNative
         from test_disc_fast_scroll_native import DiscFastScrollNative
         from test_disc_popup_native import DiscPopupNative
@@ -68,6 +71,8 @@ def main():
                      ClickerNative, ClickerAudioNative, *about_test_cases(package),
                      *((RenderNative,) if 'ipod55g_copy_rect' in symbols else ()),
                      *((UIWork,) if 'ipod55g_listener_next' in symbols else ()),
+                     *((USBResume,) if 'usb_before_stop' in symbols else ()),
+                     *((SlidePriority,) if 'ipod55g_slide_begin' in symbols else ()),
                      *((BitmapNative,) if 'ipod55g_blend_bitmap' in symbols else ()),
                      *((ArtworkNative,) if 'ipod55g_copy_shifted' in symbols else ()),
                      *((HandoverHold, PowerTask) if 'ipod55g_handover_hold_hook' in symbols else ()),
@@ -88,6 +93,9 @@ def main():
             result = unittest.TextTestRunner(stream=log, verbosity=2).run(suite)
         results.append({'suite': 'packaged-native-features', 'tests': result.testsRun,
                         'failures': len(result.failures), 'errors': len(result.errors), 'passed': result.wasSuccessful()})
+        # Unicorn hooks can retain whole emulators through reference cycles.
+        # Release those mappings before spawning the alarm and compiler processes.
+        gc.collect()
         # Alarm has a separate MMIO/task fixture, but loads the same package.
         with (artifacts/'native-alarm.txt').open('x') as log:
             run = subprocess.run([sys.executable, str(Path(__file__).with_name('test_alarm_native.py')),

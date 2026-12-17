@@ -24,6 +24,114 @@ class UIWork(unittest.TestCase):
         with TemporaryDirectory() as directory:
             cls.image, cls.symbols, _ = compose(stock, Path(directory))
 
+    def test_opening_refresh_keeps_first_bitmaps_lists_and_timers(self):
+        from research_actions import Machine, STACK as top
+        if getattr(self, 'revision', 47) < 47:
+            self.skipTest('before Music refresh coalescing')
+        m = Machine(self.image)
+        m.cpu.mem_map(0x60005000, 4096)
+        ui, mgr, display, vt, msg = (DATA+i*0x1000 for i in range(5))
+        m.write(ui, vt, msg+512)
+        m.write(msg+512, 0x67677c, 1, msg+768)
+        m.write(ui+0x20, mgr)
+        m.write(ui+0x3c, 6708)
+        m.write(mgr, vt, msg+256)
+        m.write(mgr+0x14, 6708, 0)
+        m.write(display, vt)
+        m.write(vt+8, vt+0x100)
+        m.write(vt+0x54, vt+0x104)
+        m.write(vt+0x84, vt+0x108)
+        m.write(msg, 0x666728, 0x10, msg+24)
+        m.write(msg+24, 0, 0x63800026, 0, 0)
+        calls = []
+        identity = [2, 1]
+        m.hook(vt+0x100, lambda: 1)
+        m.hook(vt+0x104, lambda: calls.append((m.reg(1), m.reg(2))) or 0)
+        m.hook(vt+0x108, lambda: 0)
+        m.hook(0x194700, lambda: display)
+        m.hook(0x1965b4, lambda: 0)
+        m.hook(0x21d088, lambda: m.cpu.reg_write(arm.UC_ARM_REG_R1, identity[1]) or identity[0])
+        m.hook(0x21e47c, lambda: 0)
+        m.hook(0x151694, lambda: calls.append(('timer', m.reg(0))) or 0)
+        m.hook(0x1c1f5c, lambda: 0)
+
+        def dispatch(kind):
+            sp = top+0x300
+            m.write(sp+60, 0x16b0a4)
+            m.write(sp+20, kind)
+            m.cpu.reg_write(arm.UC_ARM_REG_SP, sp)
+            before = m.cpu.reg_read(arm.UC_ARM_REG_CPSR)
+            m.cpu.emu_start(0x15174c, 0x151750, count=200)
+            self.assertEqual(m.cpu.reg_read(arm.UC_ARM_REG_PC), 0x151750)
+            self.assertEqual(m.cpu.reg_read(arm.UC_ARM_REG_SP), sp)
+            self.assertEqual(m.cpu.reg_read(arm.UC_ARM_REG_CPSR), before)
+            self.assertEqual(m.reg(1), kind)
+
+        def select():
+            dispatch(0x6b557020)
+            m.write(0x60005010, 0xffff0000)
+            m.hook(0x1ea6f8, lambda: self.assertEqual(m.reg(0), ui) or 0)
+            m.cpu.reg_write(arm.UC_ARM_REG_SP, top)
+            m.cpu.reg_write(arm.UC_ARM_REG_R0, ui)
+            m.cpu.emu_start(0x1ebe88, 0x1ebe8c, count=200)
+            self.assertEqual(m.cpu.reg_read(arm.UC_ARM_REG_PC), 0x1ebe8c)
+            del m.hooks[0x1ea6f8]
+
+        def refresh(ms, paint=True, direct=False):
+            dispatch(0x4d736753)
+            m.write(0x60005010, 0xffff0000+1000*ms)
+            calls.clear()
+            if direct:
+                m.call(0x1ea6f8, ui)
+            else:
+                m.call(0x1eeb54, ui, msg)
+            bitmaps = [(0x424d6170, k) for k in (0x63ce, 0x63cf)]
+            self.assertEqual(calls, bitmaps*paint+[(0x5656616c, 0x6381), ('timer', ui+0x490)], ms)
+
+        refresh(0)
+        refresh(24)
+        select()
+        refresh(40)
+        refresh(66, False)  # counter wrap
+        dispatch(0x4d736753)  # other MsgS target
+        refresh(194)
+        refresh(220, False)
+        refresh(248, False)
+        identity[1] += 1
+        refresh(260)
+        m.write(mgr+4, msg+260)
+        refresh(270)
+        refresh(280, direct=True)
+        refresh(290)
+        refresh(380)
+        dispatch(0x77557064)
+        refresh(390)
+        refresh(400)
+        select()
+        refresh(480)
+        refresh(501)
+        select()
+        refresh(60)
+        m.write(msg+516, 2)
+        refresh(80)
+        m.write(msg+520, msg+784)
+        refresh(100)
+        m.write(mgr+0x14, 6709)
+        m.write(ui+0x3c, 6709)
+        refresh(120)
+        refresh(140, False)
+        m.write(mgr+4, 0)
+        refresh(160)
+        refresh(180)
+        m.write(mgr+4, msg+260)
+        refresh(200)
+        dispatch(0x74696d65)
+        refresh(220)
+        refresh(240, False)
+        dispatch(0x6b44776e)
+        refresh(260)
+        refresh(280)
+
     def test_fill_tails_masks_and_original_loop_guards(self):
         before, after = Pixels(self.stock), Pixels(self.image)
         after.cpu.hook_add(UC_HOOK_CODE, after.fallback, begin=0x121268, end=0x121268)
@@ -106,6 +214,44 @@ class UIWork(unittest.TestCase):
         a, b = notify(self.stock), notify(self.image)
         self.assertEqual(a[:3], b[:3])
         self.assertLess(b[3], a[3] * 3 // 4)
+        if 'discs_fast_active_event' in self.symbols:
+            # Six ordinary listeners, including iterator and dispatch.
+            self.assertLess(b[3], 750)
+        if getattr(self, 'revision', 43) >= 43:
+            self.assertLess(b[3], 640)
+        if 'ipod55g_dispatch_cell' in self.symbols:
+            self.assertLess(b[3], 590)
+
+    def test_linked_listener_start_and_end_match_nested_native_walks(self):
+        if getattr(self, 'revision', 43) < 43:
+            self.skipTest('package predates r43')
+        from research_actions import Machine
+        def walk(image, start, advance):
+            m = Machine(image)
+            v, cells, first, nested, cell = (DATA + n for n in (0, 64, 128, 160, 192))
+            m.write(cells, 24, 42, 76)
+            for n in (0, 1, 3):
+                m.write(v, 0x67677c, n, cells, 0)
+                m.write(cell, 0x12345678)
+                for it in (first, nested):
+                    m.write(it, *([0xabababab]*5))
+                    self.assertEqual(m.call(start, it, v, -2), it)
+                    yield bytes(m.cpu.mem_read(v, 196))
+                for it in (nested, first):
+                    for _ in range(n+2):
+                        ok = m.call(advance, it, cell)
+                        yield ok, bytes(m.cpu.mem_read(v, 196))
+                    m.call(0x17cde4, it)
+                    yield bytes(m.cpu.mem_read(v, 196))
+                self.assertEqual(m.read(v+12), 0)
+            # A listener removed all entries just before the end sentinel.
+            m.write(v+4, 0)
+            m.write(first, v, 0, 0, -3, 0)
+            yield m.call(advance, first, cell), bytes(m.cpu.mem_read(v, 196))
+
+        self.assertEqual(list(walk(self.stock, 0x17cda4, 0x17cc8c)),
+                         list(walk(self.image, self.symbols['ipod55g_listener_start'],
+                                   self.symbols['ipod55g_listener_next'])))
 
     def test_list_properties_preserve_primary_visibility_and_wildcard_delivery(self):
         if 'ipod55g_list_event' not in self.symbols:

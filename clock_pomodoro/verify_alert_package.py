@@ -45,7 +45,7 @@ def alert_caption(image):
     caption = entries[0x6150]
     assert caption in (CAPTION, RENAMED_CAPTION), 'unexpected alarm caption'
     table = ROOT + word(image, header + 12)
-    if image[0x766b8:0x766bc] in (b'r52\0', b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'):
+    if image[0x766b8:0x766bc] in (b'r52\0', b'r53\0', b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'):
         assert 0x1b9000 <= table < 0x1bfff0, 'preview caption table outside resource pool'
         entries_in_pool = image[table:table + 12*len(entries)]
         assert (0x6150, 0x1e27b0, len(caption)) in struct.iter_unpack('<III', entries_in_pool)

@@ -32,6 +32,12 @@ WORDS = (
 )
 
 
+def regions(revision):
+    if revision < 68:
+        return REGIONS
+    return REGIONS | {'r52_wheel.elf': (0x362e00, 0x363400), 'slide-priority.elf': (0x363400, 0x363e00)}
+
+
 def require(ok, issue):
     if not ok:
         raise ValueError(issue)
@@ -116,6 +122,43 @@ def contract(old, image, files, expected, wanted, revision):
     require(files.keys() == wanted.keys(), 'artifact set')
     allowed = bytearray(old)
     extra = (0x6b230, 0xcc234, 0x384e8c) if revision >= 53 else ()
+    if revision >= 67:
+        guard = json.loads(files['r52-ui-symbols.json'])['song_slide']
+        require(0x366e00 <= guard < 0x36c3b0 and not guard % 4, 'song slide code')
+        require(word(image, 0xe0ea8) == 0xea000000 | ((guard-0xe0eb0)//4), 'panel refresh')
+        require(word(image, 0xe0eac) == 0x23d7c and
+                image[0xe1054:0xe105c] == bytes.fromhex('13330000 12330000'), 'panel literals')
+        dispatch = ELFFile(io.BytesIO(wanted['r52-ui.elf'])).get_section_by_name('.song_dispatch')
+        require(dispatch['sh_addr'] == 0xe0e84 and dispatch.data() == image[0xe0e84:0xe0eb0],
+                'Music UI dispatch bounds')
+        allowed[0xe0e84:0xe0eb0] = dispatch.data()
+    if revision >= 68:
+        symbols = json.loads(files['slide-priority-symbols.json'])
+        for site, opcode, name in ((0xe52b8, 0x1b000000, 'slide_start_hook'),
+                                   (0xd3b2c, 0xea000000, 'slide_stop_hook'),
+                                   (0x7cdec, 0xea000000, 'slide_loop_hook')):
+            require(0x363400 <= symbols[name] < 0x363e00, name)
+            require(word(image, site) == opcode | (((symbols[name]-site-8)//4) & 0xffffff), name)
+            extra += (site,)
+        # The main CPU decoder tasks keep Apple's priority until a slide borrows.
+        for site in (0x1d898, 0x1d970):
+            require(image[site:site+8] == bytes.fromhex('0700a0e3080084e5'), 'decoder priority')
+        state = ELFFile(io.BytesIO(wanted['slide-priority.elf'])).get_section_by_name('.bss')
+        require((state['sh_addr'], state['sh_size']) == (0x145347a0, 20), 'slide loan state')
+    if revision >= 66:
+        extra += (0xd2ef0, 0xd2ef4)
+        require(image[0xd2ef0:0xd2ef8] == bytes.fromhex('910712e0 82018040'),
+                'slide reversal timing')
+    if revision >= 65:
+        symbols = json.loads(files['r52-queue-symbols.json'])
+        for site, name in ((0x7cbec, 'usb_capture'), (0xd3dc4, 'usb_disk'),
+                           (0xd3310, 'usb_loaded'), (0xd34ec, 'usb_return'),
+                           (0x9bd9c, 'queue_track_notify'), (0x48090, 'queue_append_notify'),
+                           (0xd1f44, 'queue_order')):
+            delta = symbols[name] - site - 8
+            opcode = 0x1b000000 if site == 0xd3dc4 else 0xeb000000
+            require(word(image, site) == opcode | ((delta//4) & 0xffffff), name)
+            extra += (site,)
     if revision >= 64:
         extra += (0x4a390, 0x4bcd4, 0x4bd20, 0x4e18c)
     if revision >= 62:
@@ -139,7 +182,7 @@ def contract(old, image, files, expected, wanted, revision):
     for lo, hi in ((0x1b9000, 0x1bfff0), (0x3714e4, 0x37fbc8)):
         allowed[lo:hi] = image[lo:hi]
     states = []
-    for name, (lo, hi) in REGIONS.items():
+    for name, (lo, hi) in regions(revision).items():
         require(files[name] == wanted[name], name)
         elf = ELFFile(io.BytesIO(files[name]))
         text = elf.get_section_by_name('.text')
@@ -186,7 +229,7 @@ def verify(candidate, test=False):
     member = now.pop(MEMBER)
     require(orig == now and digest(old) == IMAGE_SHA, 'parent or unrelated member')
     image = payload(member)
-    revision = {b'r52\0': 52, b'r53\0': 53, b'r54\0': 54, b'r55\0': 55, b'r56\0': 56, b'r57\0': 57, b'r58\0': 58, b'r59\0': 59, b'r60\0': 60, b'r61\0': 61, b'r62\0': 62, b'r63\0': 63, b'r64\0': 64}.get(image[0x766b8:0x766bc])
+    revision = {b'r52\0': 52, b'r53\0': 53, b'r54\0': 54, b'r55\0': 55, b'r56\0': 56, b'r57\0': 57, b'r58\0': 58, b'r59\0': 59, b'r60\0': 60, b'r61\0': 61, b'r62\0': 62, b'r63\0': 63, b'r64\0': 64, b'r65\0': 65, b'r66\0': 66, b'r67\0': 67, b'r68\0': 68}.get(image[0x766b8:0x766bc])
     require(revision is not None, 'unrecognized 4G preview')
     stock = read_archive(ROOT/'iPod_4.3.1.1.ipsw')[1][MEMBER]
     require(repacked_stock(stock, image) == member, 'firmware envelope')
@@ -213,8 +256,10 @@ def verify(candidate, test=False):
             pass
         else:
             raise ValueError('USB identity corruption accepted')
-        for at in (0x6b20c, 0x7337c, 0xcc210, 0x38a84c, 0x6b230, 0xcc234, 0x384e8c, 0x20428, 0x50000, 0x1e0068, 0x1b9000, 0x3714e4, 0x38ff20,
-                   0x29054, 0x29090, 0x1b7740, 0x38ffff, *(lo for lo, hi in REGIONS.values())):
+        for at in (0xe0e84, 0xe0ea8, 0xe0eac, 0xd2ef0, 0xd2ef4, 0x7cbec, 0xd3dc4, 0xd3310, 0xd34ec, 0xd1f44, 0x9bd9c, 0x48090,
+                   0x6b20c, 0x7337c, 0xcc210, 0x38a84c, 0x6b230, 0xcc234, 0x384e8c, 0x20428, 0x50000, 0x1e0068, 0x1b9000, 0x3714e4, 0x38ff20,
+                   0x29054, 0x29090, 0x1b7740, 0x38ffff, *((0xe52b8, 0xd3b2c, 0x7cdec, 0x1d898, 0x1d970) if revision >= 68 else ()),
+                   *(lo for lo, hi in regions(revision).values())):
             damaged = bytearray(image)
             damaged[at] ^= 1
             try:

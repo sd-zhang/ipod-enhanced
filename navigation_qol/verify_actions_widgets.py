@@ -16,7 +16,7 @@ from verify_resources import directory, records, word
 
 def action_row(image, original):
     """r59 moved Playing Next ahead of all six original actions."""
-    return original + int(image[0x766b8:0x766bc] in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0'))
+    return original + int(image[0x766b8:0x766bc] in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'))
 
 
 class ActionsDisplayFixture:

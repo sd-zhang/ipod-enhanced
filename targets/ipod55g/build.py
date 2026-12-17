@@ -18,6 +18,8 @@ import disc_fast_scroll
 import quick_scroll
 import clicker
 import render_patch
+import usb_resume
+import slide_priority
 import about_version
 import handover_hold
 import read_ahead_skip
@@ -33,7 +35,9 @@ SOURCES = ('actions.c', 'pomodoro_runtime.c', 'pomodoro_hooks.S', 'pomodoro_ui.c
            'disc_fast_scroll.c', 'disc_fast_scroll.S', 'playlist_cache_scan.S',
            'handover_hold.c', 'handover_hold_hook.S', 'read_ahead_skip.c', 'read_ahead_skip_hook.S',
            'render_fast.S', 'ui_fast.S', 'queue_fast.S', 'list_event.S',
-           'reverse_index.c', 'start_fast.S', 'slide_repaint.S')
+           'reverse_index.c', 'start_fast.S', 'slide_repaint.S', 'song_open.S',
+           'song_runs.S', 'song_runs.c', 'sorted_ids.S', 'music_refresh.S', 'usb_resume.c',
+           'slide_priority.c', 'slide_priority.S')
 
 
 DIAG_SOURCES = ('diag.c', 'diag_hooks.S')
@@ -79,6 +83,8 @@ def compose(stock, directory, diag=False):
     quick_scroll.apply(image)
     clicker.apply(image)
     render_patch.apply(image, symbols)
+    usb_resume.apply(image, symbols)
+    slide_priority.apply(image, symbols)
     if diag: diagnostics.apply(image, symbols)
     return finish(image), symbols, elf
 

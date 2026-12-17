@@ -30,6 +30,20 @@ class PackageAudit(unittest.TestCase):
     def test_unmodified_candidate_passes(self):
         self.assertGreater(self.audit(self.firmware)['stock_scripts_preserved'], 1000)
 
+    def test_usb_resume_hooks_code_and_empty_session(self):
+        self.assertIn('usb_before_stop', self.symbols)
+        for at in (0x1eda18, 0x1ec30c, 0xb4c44, 0x1ed32c, self.symbols['usb_before_stop'],
+                   self.symbols['ipod55g_track_event']-4):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|USB resume'):
+                self.audit(self.mutate_osos(at))
+
+    def test_slide_loan_hooks_code_state_and_decoder_priorities(self):
+        for at in (0x15174c, 0x202cec, 0x202100, 0x202180, 0x203108, 0x1eebcc, 0x1651b8, 0x25db50, 0x25e398,
+                   self.symbols['ipod55g_slide_owner'], self.symbols['ipod55g_slide_priority_end']-4,
+                   self.symbols['ipod55g_slide_state']-0x10000000, self.symbols['__extension_end']-4):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|slide loan|decoder priority'):
+                self.audit(self.mutate_osos(at))
+
     def test_slide_repaint_rejects_corruption_and_misplacement(self):
         import render_patch
         name = 'ipod55g_slide_repaint'
@@ -43,9 +57,12 @@ class PackageAudit(unittest.TestCase):
             self.assertEqual(image, self.stock.osos)
 
     def test_song_start_branches_and_code_reject_corruption(self):
-        for at in (0xff2dc, 0xa8f84, 0x93994, self.symbols['ipod55g_pair_sort'],
+        for at in (0xd1dfc, 0x104fcc, 0x14a370, self.symbols['ipod55g_song_slot'],
+                   self.symbols['ipod55g_song_tail'], self.symbols['ipod55g_dispatch_cell'],
+                   self.symbols['ipod55g_album_miss'], self.symbols['ipod55g_song_open_end']-4,
+                   0xff2dc, 0xa8f84, 0x93994, self.symbols['ipod55g_pair_sort'],
                    self.symbols['ipod55g_clear_slot'], self.symbols['ipod55g_cached_match']):
-            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|song start'):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|song start|song opening'):
                 self.audit(self.mutate_osos(at))
 
     def test_list_event_branch_and_code_reject_corruption(self):
@@ -56,13 +73,23 @@ class PackageAudit(unittest.TestCase):
 
     def test_queue_branches_and_code_reject_corruption(self):
         for at in (0x938d8, 0x939d8, 0x105054, self.symbols['ipod55g_queue_entry'],
+                   0xa83e0, self.symbols['ipod55g_track_event'], self.symbols['ipod55g_clone_event'],
+                   self.symbols['ipod55g_slide_owner']-4,
+                   0xddffc, self.symbols['ipod55g_sorted_ids'], self.symbols['ipod55g_sorted_ids_end']-4,
+                   0x15174c, 0x1ebe88, 0x1ea760, self.symbols['ipod55g_refresh_dispatch'],
+                   self.symbols['ipod55g_refresh_end']-4, self.symbols['ipod55g_refresh_state']-0x10000000,
+                   0x196218, self.symbols['ipod55g_songs_append'], self.symbols['ipod55g_song_run'],
+                   self.symbols['ipod55g_song_rank'], self.symbols['ipod55g_forward_rank'],
                    self.symbols['ipod55g_queue_append'], self.symbols['ipod55g_queue_notify']):
-            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|queue'):
+            with self.subTest(at=hex(at)), self.assertRaisesRegex(AssertionError, 'branch|ELF bytes|queue|Music refresh|BSS'):
                 self.audit(self.mutate_osos(at))
 
     def test_render_branches_and_code_reject_corruption(self):
         for at in (0x14a378, 0x121200, self.symbols['ipod55g_listener_next'], self.symbols['ipod55g_fill'],
+                   0x14a2f8, 0x109840, self.symbols['ipod55g_listener_start'],
+                   self.symbols['ipod55g_black_text'], self.symbols['ipod55g_text_pairs']+1020,
                    self.symbols['ipod55g_row_blocks'], self.symbols['ipod55g_row_blocks']+156,
+                   0x11d990, self.symbols['ipod55g_single_column'],
                    0x11db34, 0x109e2c, 0x11e0cc, 0x11e0d4, 0x21f0d8, 0x21f0dc,
                    0x116768, 0x11db30, 0xc5884, 0xc5abc, self.symbols['ipod55g_glyph_pair'],
                    self.symbols['ipod55g_blend_bitmap'], self.symbols['ipod55g_copy_shifted'],

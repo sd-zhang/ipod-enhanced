@@ -155,7 +155,7 @@ class SleepTimer(unittest.TestCase):
     def test_status_property_visibility_and_sorted_album(self):
         if not self.endings:
             self.skipTest('r61 status bar')
-        full = self.image[0x766b8:0x766bc] in (b'r63\0', b'r64\0')
+        full = self.image[0x766b8:0x766bc] in (b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
         track, album = (b'Track\0', b'Album\0') if full else (b'Trk\0', b'Alb\0')
         cases = [(1, track, 1), (2, album, 4), (2, album, 18)]
         if self.disc:
@@ -482,7 +482,7 @@ if __name__ == '__main__':
     SleepTimer.elf = artifacts / 'playback.elf'
     entrypoints = json.loads(symbols.read_bytes())
     SleepTimer.endings = 'sleep_cancel' in entrypoints
-    SleepTimer.disc = SleepTimer.image[0x766b8:0x766bc] == b'r64\0'
+    SleepTimer.disc = SleepTimer.image[0x766b8:0x766bc] in (b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
     SleepTimer.entry = entrypoints['sleep_arm']
     SleepTimer.available = entrypoints['sleep_available']
     queue = artifacts / 'r52-queue-symbols.json'

@@ -18,11 +18,11 @@ RECENT_KEY, RECENT_BIT = 0x25ff, 1 << 29
 
 
 def recent_pin(image):
-    return image[0x766b8:0x766bc] in (b'r62\0', b'r63\0', b'r64\0')
+    return image[0x766b8:0x766bc] in (b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
 
 
 def queue_pin(image):
-    return image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0')
+    return image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0')
 
 
 def search_pin(image):

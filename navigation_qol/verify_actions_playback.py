@@ -92,7 +92,7 @@ def playback_machine(image, activation):
         assert m.reg(0) in m.wrappers
         m.queue.append(m.reg(0))
         m.cpu.mem_write(QUEUE_HEADER + 0x2e, struct.pack('<H', len(m.queue)))
-        return 0
+        return m.queue[-1]
 
     def start_audio():
         assert m.reg(1) in m.queue

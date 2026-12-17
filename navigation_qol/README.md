@@ -19,7 +19,7 @@ to RetailOS 3.1.1. [Controls](../docs/USER_GUIDE.md) ·
 
 Keep the pinned `build/` inputs and source paths required by the combined builder.
 
-## 4G r52–r64 previews
+## 4G r52–r68 previews
 
 The [preview controls](../docs/USER_GUIDE.md#4g-local-previews) describe
 the changes over the shipped behavior below. `r52_build.py` starts with a
@@ -27,6 +27,148 @@ hash-pinned r51 IPSW. `verify_r52_package.py` checks the complete result,
 including the ZIP, each ELF, the startup zero range and untouched regions.
 The two retired command resources provide space without moving the image end.
 The native command table still starts at `0x3714e4`.
+
+### Slide priority and decoded audio
+
+The kernel keeps its ready list in ascending priority order. Apple runs the
+interface at 52, the PCM queue at 6 and the main CPU's half of MP3 and AAC
+decoding at 7. A song start fills the decoded ring, and the interface waits
+for whatever the decoder leaves.
+
+[slide_priority.c](slide_priority.c) raises the interface to 7 from the
+slide clock at `0xe52b8` until `0xd3b2c`, which ends every slide. It then
+shares the processor with the decoder in arrival order and runs ahead of file
+and disk work. A decoder that is already running still finishes its queued
+packets first. The PCM queue stays ahead of both. No other task's priority is
+written. These conditions are checked at the start and at each message:
+
+- The song is paused, or is playing with at least 4,000 ms left. The elapsed
+  time can be a 500 ms tick old.
+- The engine's format byte at `+0x2e54` is MP3 (0) or AAC (10) and the ring
+  has at least 16 slots. [trim.c](../gapless/trim.c) gives these formats up to
+  28. ALAC and the stock eight-slot ring keep Apple's order.
+- At least 12 slots are published (8) or queued to the output (9). That is at
+  least 0.25 s at any sample rate.
+- The level has not dropped three slots below its highest value. A drop
+  returns the loan for the rest of that slide.
+
+While a song is paused nothing drains, so only its state is checked. Format,
+level and time left count again at the first message after it resumes.
+
+Apple's active byte at controller `+0x98` is the only record of a running
+slide. A stop from any task clears it, so a cancelled slide cannot borrow
+again, including one cancelled while it starts. Only the interface task changes
+its priority, using the same task test as Apple's Music bridge at `0x892dc`.
+It reads the byte after raising itself and before every message. If another
+task cancels during a message, the interface can stay at 7 until the next one.
+It is then finishing that message or blocked. Only the slide's own timer and
+window redraws run on the loan, since native code can poll a flag that another
+task has to clear. A slide whose timer never arrives ends at the first message
+after 600 ms.
+
+The code occupies the end of the wheel region at `0x363400`.
+[verify_slide_priority.py](verify_slide_priority.py) creates the tasks with
+Apple's kernel services and runs its slide start and stop. A second task
+cancels at 1,500 instruction boundaries, including Apple's own. The reverse
+order, where the interface preempts a stop in progress, is covered as well.
+400 seeded random schedules check the same rules. Other tests cover the order
+of ready tasks, every limit and a decoder that gets no time during the loan,
+with single messages of up to 200 ms. Drawing and timers are supplied. Device
+timing is not measured.
+
+### Opening a song from a settled list
+
+Songs Center (2076) calls the player before pushing Now Playing. The
+start at `0xa8f38` sends `plsp` to the query receiver at `0x4df74`.
+Its callback at `0x89280` can queue Music UI message `0x33000020`.
+Selection already refreshes metadata at `0xc6be8`, and activation 2015
+selects panel `0x3312` or `0x3313` before starting the slide into `0x2626`.
+When the queued message reaches `0x82278`, the same refresh runs again.
+The renderer at `0xd077c` cancels the slide before checking which panel
+is visible. Delivery before the first moving frame gives an immediate cut.
+
+r67 replaces the Music UI panel dispatch at `0xe0e84..0xe0eaf`.
+[song_slide.S](song_slide.S) reads the controller once after widget
+lookup. With no controller, native visibility handling resumes at
+`0xd0788`. During a slide into Now Playing a hidden panel still takes
+Apple's cancellation path. Both panels can have visible flags on first
+reveal, so the parent selects the first visible child using slot `0xe4`.
+A match keeps the slide and resumes at `0xd07f4` for native show delivery.
+A mismatch cancels the slide and checks again because visibility may
+have changed. Metadata, queue handling, the animation clock and the
+renderer shared by other screens stay unchanged.
+
+Host instruction counts from `0xe0e84` to `0xe0eb0` with the packaged
+widgets and supplied OS services follow. Each pair covers panels
+`0x3312` and `0x3313` in that order. These counts exclude later slide frames.
+
+| Panel request | r66 | r67 attempt 01 | r67 attempt 03 |
+| --- | --- | --- | --- |
+| No controller | 4,423 / 5,469 | 4,430 / 5,476 | 4,418 / 5,463 |
+| Same panel during slide | 7,993 / 8,625 | 4,434 / 5,480 | 4,421 / 5,466 |
+| Switch to hidden panel | 9,241 / 9,195 | 9,258 / 9,212 | 9,251 / 9,204 |
+
+[verify_song_slide.py](verify_song_slide.py) replays the selection and
+delivers the actual posted message at controlled times.
+
+### Slide reversals
+
+r66 corrects late reversals in the stock slide controller. Command 1866
+requests a 300 ms slide with 30 ms ticks. For a fresh slide, `0xe5258`
+starts the clock after preparing the destination. For the opposite
+direction between the same views, `0xd2edc` computes elapsed time minus
+duration in milliseconds. Stock adds that signed offset to the current
+time. If the prior slide is overdue but its last timer event has yet to
+run, the start lands in the future. The first unsigned elapsed sample at
+`0x557f8` then completes the entire slide.
+
+At `0xd2ef0` and `0xd2ef4`, MULS and ADDMI apply only negative offsets.
+The intermediate product is 125 times the difference in milliseconds.
+It stays within signed 32-bit range for the full microsecond counter and
+the native duration. The final shift converts to microseconds.
+`verify_slide.py` checks reversals on both axes, preparation delays and
+clock wrap with supplied OS and display services.
+
+### USB resume and queue construction
+
+r65 captures the music queue before the stop at `0x7cbec`. Restoration
+requires disk teardown at `0xd3dc4`, a successful library import at
+`0xd3310` and the UI return at `0xd34ec`. The 28-byte session lives in
+the existing startup zero range. One heap block holds 16 bytes per entry
+and up to 8,192 two-byte hash buckets. The maximum is 272 KiB for 16,384
+entries. No track or playlist pointers survive in the snapshot.
+
+The importer copies the 64-bit persistent ID at mhit `+0x70` to track
+`+0xe0`. A single pass over the new master playlist resolves those IDs.
+Missing and ambiguous matches drop out. Each occurrence keeps its own
+shuffle rank and explicit Play Next flag. The native selector at `0xa91b0`
+cues the song stopped. The cached seek at `0xa9c14` supplies elapsed time
+for the next Play request. A newer selection takes precedence.
+
+At `0xd1f44`, only selector 4 with Apple's entry-ID descriptor and
+strictly increasing unsigned keys skips the sort. The comparator at
+`0x40ca4` reads entry `+0x10`. Ties, inversions and other selectors take
+the original path under the same lock. `verify_usb_resume.py` checks
+both paths and follows Play to the audio request at `0xa7e20`.
+
+The indexed copy stops at the first failed append. USB restore detaches
+the saved block before callbacks, checks ownership after selecting and
+seeking, and only disposes of a published queue through its current owner.
+
+Two call sites reduce repeated work during song selection and USB restore.
+At `0x48090`, the clone's `apli` event can skip dispatch only for the
+temporary queue's exact active database and query receivers. The database
+handler returns immediately and the query handler returns at `0x4dfb4`.
+At `0x9bd9c`, the `mtri` mask `(0, 0x1000)` leaves one possible update
+in Apple's playlist callback at `0xaa818`. Bit 12 at playlist `+0x120`
+sets bit 1 at `+0xfe`. The shortcut maintains the native dispatch frame
+and walks backward. At the first unfamiliar listener Apple takes over at
+that same slot, including any remaining callbacks and removal cleanup.
+Other masks and nested sends use the original dispatcher. The native
+tests compare listener writes, callback counts and order, queue contents
+and dirty calls with the stock call sites restored.
+
+### Earlier preview changes
 
 r64 inserts End of Disc between End of Track and End of Album. Command
 2599 checks availability before switching off the minute timer. Mode 3
