@@ -9,7 +9,7 @@ your model and original Apple IPSW to the appropriate patch.
 
 Open **Settings → About** and look at **Version**.
 
-| Model | Published | Local preview |
+| Model | Previous | Current |
 | --- | --- | --- |
 | Monochrome 4G | `3.1.1 / r51` | `3.1.1 / r68` |
 | Late-2006 5.5G | `1.3 / r25` | `1.3 / r51` |
@@ -18,7 +18,7 @@ The suffix identifies the Enhanced revision. A **d** prefix marks a
 diagnostic build. Earlier versions show only Apple's version number.
 The label does not change which Apple firmware the updater accepts.
 
-## After USB eject on both local previews
+## After USB eject
 
 Open **Now Playing** and press Play to continue where you left off. The iPod
 tries to restore the queue paused. If sync removed the current song, the
@@ -29,7 +29,7 @@ This works with music queues up to 16,384 entries. A restart clears the
 saved queue. On 4G, songs need stable library IDs. A track that cannot
 seek starts at the beginning. Since r49, the 5.5G requests the cover while paused.
 
-## Recently Added on both local previews
+## Recently Added
 
 Starting with 4G r62 and 5.5G r31, **Recently Added** is first in **Music**.
 To pin it to the main menu, turn on **Settings → Main Menu → Recently Added**.
@@ -44,7 +44,7 @@ Press Center for the album's usual song list, including disc headings.
 Press Menu to return to Recently Added. Reopening Recently Added from
 Music or the main menu refreshes the list.
 
-## 4G local previews
+## 4G controls
 
 | Where | Control |
 | --- | --- |
@@ -72,7 +72,7 @@ Enter up to 31 English letters, digits and spaces. From **a**, turn back one
 step for **Done**, two for **clr** or three for the back arrow. Choose
 **More…** after 512 matches.
 
-## 5.5G local preview
+## 5.5G controls
 
 | Where | Control |
 | --- | --- |
@@ -86,9 +86,9 @@ step for **Done**, two for **clr** or three for the back arrow. Choose
 
 The 5.5G keeps Apple's Search, Quick Scroll and all six original Sleep Timer choices.
 Playing Next supports browsing and jumping. Queue editing, Play Next,
-Play Last and artist album sorting remain 4G preview features.
+Play Last and artist album sorting are exclusive to the 4G.
 
-### Sleep Timer on both previews
+## Sleep Timer
 
 Now Playing shows **Track**, **Disc** or **Album** beside the clock icon
 below the title bar. A timed selection shows the minutes instead.
@@ -102,8 +102,6 @@ manually or choosing a duration cancels the stop.
 When the timer expires, playback stops and the next queued song is cued at
 the beginning. Press Play after waking to start it. With Repeat off, the last
 song finishes the queue normally.
-
-The rest of this guide describes the published releases.
 
 ## Browsing and playback
 
@@ -166,13 +164,14 @@ Center to pick an action. A quick press still cycles the usual controls.
 
 | Action | What it does |
 | --- | --- |
+| Playing Next | Shows the current queue. Select a song to jump to it. |
 | Browse Album | Opens the current song's album. |
 | Browse Artist | Opens the current artist's albums, including compilations. On 5.5G it stays at Albums even if there is only one. |
 | Shuffle | Each press cycles Off, Songs and Albums. Both shuffle modes use the same icon. |
 | Repeat | Each press cycles Off, One and All. All loops the current album, playlist or other list. |
-| Sleep Timer | Opens the native Sleep Timer controls. On 5.5G, it goes directly to the duration picker without selecting a world clock. |
+| Sleep Timer | Choose a duration or the end of a track, disc or album. On 5.5G this skips the world clock picker. |
 | Add to On-The-Go | Adds the current song to the playlist. Duplicates are allowed. |
-| Remove from On-The-Go | Appears while playing from On-The-Go itself. Removes the playing entry; other copies stay on the list. On 4G, this also stops playback. |
+| Remove from On-The-Go (5.5G) or Stop & Remove (4G) | Appears while playing from On-The-Go itself. Removes the playing entry; other copies stay on the list. On 4G, this also stops playback. |
 
 Menu goes back one level. On 4G, returning from Browse Album or Browse Artist
 reopens the shortcuts; another Menu press returns to Now Playing.
@@ -204,7 +203,7 @@ break and beeps at each change. Every fourth break lasts 15 minutes.
 
 | To | Do this |
 | --- | --- |
-| Pause or resume | Select Pause or Start. |
+| Pause or resume | Select Pause or Resume. |
 | Cancel | Select Reset to return to Focus 25:00. |
 | Leave the timer running | Press Menu. |
 
@@ -214,13 +213,14 @@ Play/Pause still controls your music. Restarting the iPod cancels the timer.
 
 On **4G**, in **Settings → Main Menu**, look under Extras for **Alarm Clock**,
 **Sleep Timer**, **Date & Time** and **Pomodoro**. Turn on the ones you want
-next to Clock, above Contacts, Calendar and Notes. The [4G preview](#4g-local-previews) also offers
-**Search** and **Playing Next** under Music.
+next to Clock, above Contacts, Calendar and Notes. Under Music you can also pin
+**Search**, **Recently Added** and **Playing Next**.
 
 On **5.5G**, the Extras group in **Settings → Main Menu** lists **Pomodoro**
 immediately below Stopwatch. Its pin is off by default, is saved when enabled,
 and is removed by Reset Main Menu. Clock retains its native Main Menu option;
-the separate 4G Clock shortcuts are not added to the 5.5G.
+the separate 4G Clock shortcuts are not added to the 5.5G. Under Music you
+can pin **Recently Added** and **Playing Next**.
 
 ## Alarm Backlight
 

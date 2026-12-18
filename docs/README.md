@@ -51,7 +51,7 @@ drawing and popup notifications using movement requests from the
 The [r42 comparison](FIRMWARE_RELEASES.md#55g-r42) covers slide rendering
 and list event delivery.
 
-The [4G preview checks](FIRMWARE_RELEASES.md#current-monochrome-4g-candidate)
+The [4G release checks](FIRMWARE_RELEASES.md#monochrome-4g-r68)
 cover slide priority in r68, song selection in r67, slide reversals in r66, USB resume and queue
 construction in r65, plus Albums and Recently Added in r64.
 

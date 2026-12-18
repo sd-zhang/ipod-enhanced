@@ -6,6 +6,10 @@ and local validation. Broad positive feedback is not an exhaustive device test.
 
 ## Current device reports
 
+The maintainer is using 4G r68 and 5.5G r51 on hardware. The specific
+checks below remain open unless a result is recorded. The 4G Rev A
+patch has only been tested on the host.
+
 | Target | Latest evidence |
 | --- | --- |
 | 4G | A readback after the r59 update showed a partial installation. The user reported that r50 and r51 worked overall. In r56, Search opened blank and the query was hard to see. The r57 editor and r58 library search have host coverage only. r44/r45 remain withdrawn after the boot loop. |
@@ -23,9 +27,9 @@ while changing tracks. Confirm that the title and elapsed time update.
 and immediately selecting another song. An unfinished reversal can still
 intentionally travel only a few pixels.
 
-[4G r68](FIRMWARE_RELEASES.md#current-monochrome-4g-candidate) and
+[4G r68](FIRMWARE_RELEASES.md#monochrome-4g-r68) and
 [5.5G r51](FIRMWARE_RELEASES.md#55g-r51) let a slide take turns with decoding
-while enough audio is waiting. Both have host coverage only. Compare the
+while enough audio is waiting. The scheduling change has host tests. Compare the
 slide into Now Playing from an album and from Songs, and going Back while
 music plays. Let a continuous album change tracks while opening and closing
 menus, and listen for gaps. A slide in a song's last four seconds keeps
@@ -56,7 +60,7 @@ Actual listener counts and the effect on the pause before the slide still
 need device measurements.
 
 The 4G Rev A stock IPSW contains the same uncompressed firmware member as the
-regular 4G package. A separate r51 patch preserves Rev A's updater manifest
+regular 4G package. A separate r68 patch preserves Rev A's updater manifest
 and passes local reconstruction checks. It has not been flashed on Rev A hardware.
 
 The user reported an audible gap between tracks of one continuous-mix
@@ -277,7 +281,7 @@ English letters, digits and spaces. It does not fold accented characters.
 | Area | What still needs observation | Native evidence |
 | --- | --- | --- |
 | About versions | Check non-English label fit and repeated navigation; the user reports r50 and r19 work. | Native getter/resource, layout and font-fit tests pass. |
-| 5.5G gap on continuous albums | r25 is flashed and boots. For a measured run, flash diagnostic d18 (r25 plus the recorder) and start the first track from the menu. Let the reported album run through three or more track changes untouched, then an album of MP3 files with large embedded art through three or more, pause, wait about ten seconds and connect the iPod. The log should show no half-second read in the middle of a track, MP3 starts from memory, no power vote before a change whose next track's start is loaded, and a first track that loads a head and a window in place of twelve blocks from byte 0. The second and third albums of the earlier comparison have not been logged on r23 or later. | [Sixth](../targets/ipod55g/README.md#sixth-device-log) and [seventh device logs](../targets/ipod55g/README.md#seventh-device-log): d09 (r23 plus the recorder) and d11 (r24 plus the recorder) play ten changes of the reported album without gaps. [r25](../targets/ipod55g/README.md#r25-keeps-an-mp4-head) passes native tests only. |
+| 5.5G gap on continuous albums | r25 booted on hardware. For a measured run, flash diagnostic d18 (r25 plus the recorder) and start the first track from the menu. Let the reported album run through three or more track changes untouched, then an album of MP3 files with large embedded art through three or more, pause, wait about ten seconds and connect the iPod. The log should show no half-second read in the middle of a track, MP3 starts from memory, no power vote before a change whose next track's start is loaded, and a first track that loads a head and a window in place of twelve blocks from byte 0. The second and third albums of the earlier comparison have not been logged on r23 or later. | [Sixth](../targets/ipod55g/README.md#sixth-device-log) and [seventh device logs](../targets/ipod55g/README.md#seventh-device-log): d09 (r23 plus the recorder) and d11 (r24 plus the recorder) play ten changes of the reported album without gaps. [r25](../targets/ipod55g/README.md#r25-keeps-an-mp4-head) has native test coverage. |
 | 5.5G r20 queue scan | Flash and boot r20. Open songs from Songs, an album and a long playlist; skip tracks, shuffle and use On-The-Go; note whether long-list song opening still stutters. | [Empty-cache scan](../targets/ipod55g/README.md#r20-empty-cache-scan) matches the r19 helper in native tests. |
 | 4G r51 tuning | Start playback from Songs and from a long playlist or album, then change tracks and reorder with On-The-Go. Open Artists, Genres and Composers for the first time after boot and check their letter jumps, including names with host sort initials. | [Queue cleanup and index shortcuts](../navigation_qol/README.md#queue-construction) match pinned r50 in native tests. |
 | 4G sort titles | Check article/custom-sort title letters with the actual library; r50 is reported working. | [ARMv4T import and title-sort handling](../navigation_qol/README.md#main-songs-title-jumps). |

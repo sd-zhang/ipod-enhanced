@@ -1,20 +1,21 @@
 # Firmware release status
 
-The published [patches](../README.md#tested-compatibility) are 4G r51 and
-5.5G r25. The newer builds below are local previews. See the [controls](USER_GUIDE.md),
-[build instructions](BUILDING.md) and [device reports](KNOWN_ISSUES.md).
+[Download patches and checksums](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r68-r51) ·
+[Compatibility](../README.md#tested-compatibility) · [Controls](USER_GUIDE.md) ·
+[Build instructions](BUILDING.md) · [Device reports](KNOWN_ISSUES.md)
 
-| Target | Published | Current preview | Host validation | Device report |
+| Target | Current | Previous | Host validation | Device report |
 | --- | --- | --- | --- | --- |
-| Monochrome 4G | [r51](#published-monochrome-4g-release) | [3.1.1 / r68](#current-monochrome-4g-candidate) | 640 tests across 91 suites including 11 parent checks | r68 unflashed. The r67 fix for the cut to Now Playing also awaits a device test. |
-| Late-2006 5.5G | [r25](#55g-r25) | [1.3 / r51](#55g-r51) | 452 tests, one legacy test skipped | r51 unflashed. r48 restored playback state but lacked artwork. The r49 artwork fix and r50 queue changes also await a device test. |
+| Monochrome 4G | [3.1.1 / r68](#monochrome-4g-r68) | [r51](#monochrome-4g-r51) | 640 tests across 91 suites including 11 parent checks | r68 in use. Rev A has host checks only. |
+| Late-2006 5.5G | [1.3 / r51](#55g-r51) | [r25](#55g-r25) | 452 tests, one legacy test skipped | r51 in use. |
 
-Both previews rebuilt exactly from frozen sources. Settings → About
+Both builds matched their frozen rebuilds byte for byte. Settings → About
 shows the revision. Apple's updater identifiers remain unchanged.
-Native tests supply the OS and hardware services.
+Native tests supply the OS and hardware services. The maintainer's use of
+both builds leaves specific [device checks](KNOWN_ISSUES.md) open.
 
 The user reported that 4G r50 and r51 and 5.5G r19 worked after flashing.
-5.5G r25 booted. The previous release, `r50-r19`, remains available.
+5.5G r25 booted. Both earlier releases remain available.
 **5.5G r21 is withdrawn.** It passed 233 release checks, but the reported
 playback gap persisted on the device.
 
@@ -26,7 +27,7 @@ archives as evidence, not installation candidates.
 
 ## Recently Added and Main Menu performance
 
-4G r62 and 5.5G r31 put [Recently Added](USER_GUIDE.md#recently-added-on-both-local-previews)
+4G r62 and 5.5G r31 put [Recently Added](USER_GUIDE.md#recently-added)
 first in Music. Both use the same native album selection path as Albums.
 The optional Home shortcut defaults to Off. Opening Recently Added ranks
 albums by the newest dated song in each group. The result takes 728 bytes
@@ -58,7 +59,7 @@ paths include the sampled wheel movements, playlist cleanup and idle and
 running timer callbacks. Host counts exclude physical drive, display and
 input latency. Both builds still need [hardware checks](KNOWN_ISSUES.md).
 
-## Current monochrome 4G candidate
+## Monochrome 4G r68
 
 ```text
 build/ipod4g-r68-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r68.ipsw
@@ -81,8 +82,8 @@ to r67 that queue refused Play Next, Remove and the other Playing Next edits.
 
 All 91 suites passed, including the 12 gapless suites. The 262-file frozen
 rebuild matched, and r64 to r67 still rebuild to their recorded hashes.
-Three installer tests passed on disposable images. Local patch profiles
-have not been checked for r68.
+Three installer tests passed on disposable images. The [regular and Rev A patches](#offline-patch-previews)
+reconstruct their pinned r68 archives.
 
 Use attempt 05. Attempts 01 to 04 are superseded. Independent review found that
 attempt 03 passed its checks but could leave the interface at the raised
@@ -154,7 +155,7 @@ OSOS SHA-256 ec0522abf06f54d3a2e216843109cc242651e5875f1463dd7a832ba6a312e0c0
 ```
 
 r65 passed 608 tests across 88 suites including 11 parent checks.
-It restores [Now Playing after USB eject](USER_GUIDE.md#after-usb-eject-on-both-local-previews).
+It restores [Now Playing after USB eject](USER_GUIDE.md#after-usb-eject).
 Native tests followed a saved 2:37 position to the Play request and restored
 900 of 1,000 queued songs after the library changed. They also covered
 duplicate songs, shuffle exclusions, failed imports and a newer selection.
@@ -191,7 +192,7 @@ SHA-256 c686b31966f53fc311fd6c42afa47b05ef42f2a2d55880b8c048b388c65c3a59
 OSOS SHA-256 a62dea51b994f5311ed22f09f31154bdbe22896c55734e62bcbc30e7d242aee9
 ```
 
-r64 adds [End of Disc](USER_GUIDE.md#sleep-timer-on-both-previews) to
+r64 adds [End of Disc](USER_GUIDE.md#sleep-timer) to
 the shared Sleep Timer picker. Native tests follow a handoff within a
 disc, the final audio drain and the stopped selection on the next disc.
 Both local patch profiles passed reconstruction and wrong-input checks.
@@ -303,7 +304,7 @@ OSOS SHA-256 e900c89ba11f2dccc478507412a2d90bd8e9a83f58d659d7985f9bf100a611a6
 
 </details>
 
-### Published monochrome 4G release
+### Monochrome 4G r51
 
 ```text
 build/ipod4g-r51-attempt-05/iPod_4.3.1.1-gapless-navigation-complete-r51.ipsw
@@ -377,7 +378,7 @@ updater identity are unchanged from r49. The adjacent `.artifacts` directory
 contains `verification.json`, `source-rebuild.json`, `independent-review.json`,
 `source-integrity-audit.json` and `installer-offline-audit.json`.
 
-## 5.5G candidate and diagnostics
+## 5.5G releases and diagnostics
 
 ### 5.5G r51
 
@@ -402,7 +403,7 @@ Shuffle was set in Settings. The new tests fail on r50 in both cases.
 
 Seven native instruction words differ from r50. The packaged OS grew by 2,048
 bytes and its frozen rebuild matched. Simulated installation and rollback passed
-on disposable images. Patch checks have not been run for r51.
+on disposable images. The [r51 patch](#offline-patch-previews) reconstructs this archive.
 
 Use attempt 06. Attempts 01 to 04 are superseded for the scheduling faults
 described under 4G r68. Attempts 01 to 03 could also keep Now Playing updates
@@ -1587,10 +1588,9 @@ in the candidate's adjacent `.artifacts` directory; earlier attempts stay immuta
 
 ## Offline patch previews
 
-[Download 4G r51 and 5.5G r25 patches and checksums](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r51-r25).
-The previous release,
-[4G r50 and 5.5G r19](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19),
-stays available; it is the one reported working on devices.
+[4G r68 and 5.5G r51](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r68-r51) ·
+[4G r51 and 5.5G r25](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r51-r25) ·
+[4G r50 and 5.5G r19](https://github.com/sd-zhang/ipod-enhanced/releases/tag/r50-r19)
 
 These data-only `.ipepatch` files reconstruct the candidates above from the
 matching stock IPSWs. Each ZIP contains exactly `manifest.json` and
@@ -1600,6 +1600,9 @@ installers and device data are excluded. See
 
 | Target | Download filename | Bundle size | Delta size |
 | --- | --- | ---: | ---: |
+| 4G r68 | `iPod_4.3.1.1-r68.ipepatch` | 66,513 bytes | 65,952 bytes |
+| 4G Rev A r68 | `iPod_10.3.1.1-r68.ipepatch` | 66,522 bytes | 65,952 bytes |
+| 5.5G r51 | `iPod_25.1.3-r51.ipepatch` | 39,125 bytes | 38,623 bytes |
 | 4G r51 | `iPod_4.3.1.1-r51.ipepatch` | 36,390 bytes | 35,878 bytes |
 | 4G Rev A r51 | `iPod_10.3.1.1-r51.ipepatch` | 36,398 bytes | 35,878 bytes |
 | 5.5G r25 | `iPod_25.1.3-r25.ipepatch` | 18,509 bytes | 17,989 bytes |
@@ -1612,6 +1615,16 @@ original local fixtures below retain their immutable paths; published files
 have identical bytes and SHA-256 hashes.
 
 ```text
+build/release-prep-04/patches-01/iPod_4.3.1.1-r68.ipepatch
+SHA-256 fd976e5a5859c641d7ea5d7745e9ed24e761eb9b447fc15edd6353641034caf5
+
+build/release-prep-04/patches-01/iPod_10.3.1.1-r68.ipepatch
+SHA-256 355bfeef348f7135f333bc57403c60ed5551eb573815b9ed49693a07cc2d576b
+Rebuilt Rev A IPSW SHA-256 743cff68cd8998f3ac8d30682df5ba707c21d4be1aefcd306c81c1b683ae25ab
+
+build/release-prep-04/patches-01/iPod_25.1.3-r51.ipepatch
+SHA-256 c46e59f016f56d22057a855467d3c98179fef185b23091ce97080d5f6c5f74a2
+
 build/release-prep-02/patches-01/iPod_4.3.1.1-r51.ipepatch
 SHA-256 51123b6acf4419e143b1d48180c4b3d64e6f4333f4902c5d78c01bc6bde132c1
 
@@ -1636,10 +1649,16 @@ SHA-256 1e1d39895f68abac0cb622cdfc70a305c48abca69976971bb4acae0398445502
 The Rev A Apple IPSW has the exact same uncompressed firmware member as the
 regular 4G IPSW (SHA-256 `5b5ce4e560ce03859a2ec30ca7f36ada01dd68e15ce0ca62b3bf847158378d58`).
 Its member name and updater manifest differ. Each Rev A patch preserves that
-manifest and uses the validated firmware member of the same revision, r50
-or r51. The browser and Python helper reconstruct the pinned archives; no
+manifest and uses the validated firmware member of the same revision,
+r50, r51 or r68. The browser and Python helper reconstruct the pinned archives; no
 Rev A device flash has been reported. Brave and WebKit page checks for r50
 are under `build/reva-4g-patch-01/`.
+
+For 4G r68 and 5.5G r51, the Python helper reconstructed all three
+archives byte for byte and rejected all six mismatched IPSW and patch
+pairs without creating an output. The same three inputs passed 30 JavaScript
+checks and 18 page checks in each of Brave and WebKit. Receipts are under
+`build/release-prep-04/`.
 
 The r51 and r25 patches were built by `build_patch.py`, which reconstructs
 each release archive through the public helper before it writes a bundle.
@@ -1689,15 +1708,15 @@ and work; the page policy blocks injected scripts, frames and runtime network
 requests. Vendor provenance and corrections are in
 [sources.json](../release_tools/web/vendor/sources.json), with licenses retained.
 
-Validation covers 29 JavaScript core checks and 17 browser checks. The current
+Validation covers 30 JavaScript core checks and 18 browser checks per engine. The current
 page passed Brave and Playwright WebKit on macOS.
-Both downloaded the exact r50/r19 archives
+Both downloaded the exact 4G r68, Rev A r68 and 5.5G r51 archives
 and covered wrong inputs, corruption, cancellation, stale downloads, mobile-width
 layout and enforced browser security policy. No HTTP requests or application
 errors occurred; deliberate policy violations have separate expected diagnostics.
 This is browser-engine coverage on macOS, not Windows/Linux/mobile device testing.
-Latest receipts are under `build/patcher-final-review-01/browser-brave-01/` and
-`build/patcher-final-review-01/browser-webkit-01/`. The consolidated MIT and zlib panel
+Latest receipts are under `build/release-prep-04/browser-brave-01/` and
+`build/release-prep-04/browser-webkit-01/`. The consolidated MIT and zlib panel
 fits at 320, 375 and 1000 pixels. A frozen-source rebuild is byte-identical;
 comparison with the previous page confirms only the license panel changed.
 Runtime code, CSS, security policy and vendored source bytes are unchanged.

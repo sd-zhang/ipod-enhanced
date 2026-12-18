@@ -21,7 +21,7 @@ Keep the pinned `build/` inputs and source paths required by the combined builde
 
 ## 4G r52–r68 previews
 
-The [preview controls](../docs/USER_GUIDE.md#4g-local-previews) describe
+The [4G controls](../docs/USER_GUIDE.md#4g-controls) describe
 the changes over the shipped behavior below. `r52_build.py` starts with a
 hash-pinned r51 IPSW. `verify_r52_package.py` checks the complete result,
 including the ZIP, each ELF, the startup zero range and untouched regions.

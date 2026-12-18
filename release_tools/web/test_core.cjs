@@ -156,25 +156,25 @@ for (const [name, error] of [['initial_zero', /Huffman.*length/i],
 }
 if (process.env.IPOD_WEB_REAL === '1') {
   for (const [id, name, expected] of [
-    ['iPod_4.3.1.1-r51', 'iPod_4.3.1.1.ipsw', '076d2dbddaaa930bc2c0b13f654a5322e251626efbb3710b3e6e9c1101a04d26'],
-    ['iPod_25.1.3-r25', 'iPod_25.1.3.ipsw', '5b63710d728d5bd34648e66f5ed859a0b60f4ad38b1c93d809187b15ea87f41f'],
+    ['iPod_4.3.1.1-r68', 'iPod_4.3.1.1.ipsw', '9af7fcba994e35c74e365484c8a887d951c126936d9156b41d1d7d863d47eabd'],
+    ['iPod_25.1.3-r51', 'iPod_25.1.3.ipsw', '6a017206f2b45e907320ffb945fb2e6363f147ff4223a99c937541def9273126'],
   ]) test(`uploaded ${id} produces exact frozen IPSW`, async () => {
     const root = path.resolve(__dirname, '../..');
     const result = await apply(new Uint8Array(fs.readFileSync(path.join(root, name))),
-      new Uint8Array(fs.readFileSync(path.join(root, `build/release-prep-02/patches-01/${id}.ipepatch`))));
+      new Uint8Array(fs.readFileSync(path.join(root, `build/release-prep-04/patches-01/${id}.ipepatch`))));
     assert.equal(result.sha256, expected);
   });
 }
 if (process.env.IPOD_WEB_REVA === '1') {
-  test('Rev A stock IPSW produces the pinned r51 archive', async () => {
+  test('Rev A stock IPSW produces the pinned r68 archive', async () => {
     const root = path.resolve(__dirname, '../..');
     const directory = path.join(root, 'build/reva-4g-patch-01');
-    const variantPatch = new Uint8Array(fs.readFileSync(path.join(root, 'build/release-prep-02/patches-01/iPod_10.3.1.1-r51.ipepatch')));
+    const variantPatch = new Uint8Array(fs.readFileSync(path.join(root, 'build/release-prep-04/patches-01/iPod_10.3.1.1-r68.ipepatch')));
     const result = await apply(
       new Uint8Array(fs.readFileSync(path.join(directory, 'iPod_10.3.1.1.ipsw'))),
       variantPatch
     );
-    assert.equal(result.sha256, 'f095855f41f207a9fadeafa4c7b289c7c56e656e704589d6f8a4291477aace57');
+    assert.equal(result.sha256, '743cff68cd8998f3ac8d30682df5ba707c21d4be1aefcd306c81c1b683ae25ab');
     await assert.rejects(apply(new Uint8Array(fs.readFileSync(path.join(root, 'iPod_4.3.1.1.ipsw'))), variantPatch), /original.*match/i);
   });
 }
