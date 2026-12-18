@@ -393,10 +393,11 @@ rejects protected main/master destinations and commits other than the checked-ou
 commit, then runs the full verifier with `--require-clean`. It must not be bypassed.
 Run `install_hooks.py` after updating an older checkout to install all three
 hooks. Installing pre-commit's own pre-push wrapper would omit the direct checks.
-The commit-msg hook rejects known assistant identities, co-author credits
-and generated-by lines. Pre-push checks the same metadata in every reachable
-commit, including imported commits. Both checks report the problem without
-editing messages. They do not identify how code was written.
+The inventory check flags explicit assistant credits in project Markdown.
+The commit-msg hook checks credits and Git identities. Pre-push repeats the
+metadata check for every reachable commit, including imported commits.
+These checks report matches without editing files or messages. They do not
+identify how code was written.
 
 Dependency auditing needs network access. Browser-engine
 tests and native firmware release checks remain the separate release gates above.
