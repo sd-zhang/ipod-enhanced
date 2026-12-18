@@ -179,7 +179,7 @@ class NativeClockScreen(unittest.TestCase):
         m.now += dt.timedelta(seconds=61)
         m.set_time(m.now)
         self.activate(m, 0)
-        self.assertEqual(self.label(m, 0), 'Start')
+        self.assertEqual(self.label(m, 0), 'Resume' if m.read(0x4b0)>0x1453465c else 'Start')
         self.assertEqual(m.invoke('remaining'), 1439)
         self.activate(m, 0)
         self.activate(m, 1)

@@ -52,7 +52,9 @@ not measured by host execution.
 Alarm Backlight defaults On and uses bit 24 of the serialized Main Menu mask
 at preferences `+0xb34`, with a set bit meaning disabled. Native preference
 save/load and supported migrations preserve it. Main Menu customization changes
-and Reset Main Menu retain the setting; Reset All Settings restores On. The
+and Reset Main Menu retain the setting. Starting in r54, Reset Main Menu also preserves the
+artist album order in bits 27–28 on Reset Main Menu. Reset All Settings
+restores Alarm Backlight to On and the album order to Title. The
 native On/Off value strings and immediate-cycle command provide its Settings
 row, immediately below Backlight Timer. The caption is English.
 

@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from verify_runtime import BASELINE
+from verify_home import SEARCH_KEY, search_pin, QUEUE_KEY, queue_pin, RECENT_KEY, recent_pin
 from native_fixture import NativeMachine, ScriptVM, APP, RENDERER, load_image
 from verify_resources import directory, records, word
 from actions_patch import functions
@@ -112,10 +113,21 @@ class PreferencesDisk(NativeMachine):
 class HomeFlow(unittest.TestCase):
     def test_home_refresh_uses_native_preference_for_hidden_on_and_off(self):
         old_image = load_image(BASELINE)
+        captions = SHORTCUT_CAPTIONS
+        keys = SHORTCUT_KEYS
+        if search_pin(self.image):
+            captions += (0x6223,)
+            keys += (SEARCH_KEY,)
+        if queue_pin(self.image):
+            captions += (0x6220,)
+            keys += (QUEUE_KEY,)
+        if recent_pin(self.image):
+            captions += (0x6250,)
+            keys += (RECENT_KEY,)
         m = visibility_machine(self.image, 0x81201)
-        for enabled in (False, True, False):
-            with self.subTest(enabled=enabled):
-                mask = 0x81201 | (BIT if enabled else 0)
+        for mask in (0x81201, 0x81201 | BIT, 0, 0xffffffff, 0x55555555):
+            with self.subTest(mask=hex(mask)):
+                enabled = bool(mask & BIT)
                 m.write(PREFS + 0xb34, mask)
                 m.visibility.clear()
                 m.predicates.clear()
@@ -126,9 +138,9 @@ class HomeFlow(unittest.TestCase):
                 # Every existing row still receives the stock command result.
                 before = visibility_machine(old_image, mask)
                 before.run(1879)
-                self.assertEqual([row for row in m.visibility if row[1] not in SHORTCUT_CAPTIONS],
+                self.assertEqual([row for row in m.visibility if row[1] not in captions],
                                  before.visibility)
-                self.assertEqual([key for key in m.predicates if key not in SHORTCUT_KEYS],
+                self.assertEqual([key for key in m.predicates if key not in keys],
                                  before.predicates)
 
     def test_home_refresh_does_nothing_while_another_screen_is_current(self):
@@ -142,8 +154,11 @@ class HomeFlow(unittest.TestCase):
             return {a: (argc, local, stack, code) for a, argc, local, stack, code
                     in functions(directory(image)['TCmd'][1][0x2380])[4]}
         old, new = commands(load_image(BASELINE)), commands(self.image)
+        changed = {1879}
+        if 2558 in new:
+            changed.update((2057, 2078, 2094, 2120, 2161, 2538, 2539))
         for atom, body in old.items():
-            if atom != 1879:
+            if atom not in changed:
                 self.assertEqual(new[atom], body, f'changed stock command {atom}')
 
     def test_native_save_and_startup_reload_preserve_toggle_and_other_options(self):

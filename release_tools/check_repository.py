@@ -15,6 +15,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 import yaml
+from check_attribution import has_credit
 
 VENDOR = "release_tools/web/vendor/"
 FORBIDDEN_PARTS = {
@@ -221,6 +222,8 @@ def hygiene(root: Path, names: set[str]) -> list[str]:
             failures.append(name + ": merge conflict marker")
         # Pinned vendor source and its license notices must retain upstream bytes.
         if not name.startswith(VENDOR):
+            if name.lower().endswith(".md") and has_credit(data):
+                failures.append(name + ": automated attribution in Markdown")
             if re.search(r"[ \t]+$", content, re.MULTILINE) or "\r" in content:
                 failures.append(name + ": trailing whitespace or non-LF line ending")
             if data and (not data.endswith(b"\n") or data.endswith(b"\n\n")):

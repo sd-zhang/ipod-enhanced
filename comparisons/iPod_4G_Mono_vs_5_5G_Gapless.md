@@ -96,6 +96,15 @@ header probe for the current selection; stale or truncated probes cannot arm it.
 LAME data may supply missing timing, or correct a verified metadata-frame offset
 in database delay/count when the related tag values agree.
 
+The local 4G r52–r55 previews also handle a database count that cuts off music.
+A valid LAME tag with a verified CRC can restore a longer count. A conflicting
+AAC packet count disables the premature end cut. For an MP3 without independent
+timing, the existing FIFO holds up to 2,471 possible padding frames. A larger
+overrun releases those frames. Smaller timing errors can still look like
+padding. The retained output path carries the drain obligation across a change
+between timed and untimed tracks. `gapless/tests/r52_audio.py` exercises both
+directions, both frontends and the reset and invalid-CRC controls.
+
 AAC producer-check failures pass the block untrimmed while retaining the audio
 reserve. Padding already excluded from prior blocks is counted so EOF removes
 only the remainder: if 504 of 1,528 padding frames were removed, the final drop

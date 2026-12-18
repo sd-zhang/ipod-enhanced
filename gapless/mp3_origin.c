@@ -51,7 +51,7 @@ void gapless_start_mp3_clip(struct engine_timing *selected)
     }
     uint32_t extra = gapless_mp3_extra_frames(selected->cookie);
     if (extra && corrected_timing.delay) {
-        /* The tag and database agree on both cuts. Even a track shorter
+        /* Use the complete CRC-verified file timing. Even a track shorter
          * than its own padding has this many playable samples. */
         selected->timing = corrected_timing;
         selected->cursor = (struct clip_cursor){

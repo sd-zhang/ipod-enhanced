@@ -48,12 +48,14 @@ enum {
    * well, so that removing it at the join (or never letting it in) still
    * leaves HOLD frames for the next track's fully trimmed first block. */
   MAX_TAIL = 2 * AAC_FRAMES,
+  MAX_MP3_TAIL = 3000 - 529,     /* LAME padding limit less synthesis latency */
   FIFO_FRAMES = HOLD + MAX_TAIL + MAX_BLOCK + ALIGN + MIN_OUT,
   APPLE_AAC_DELAY = 2112,         /* used when the database has no timing */
   NOTE_VALID = 1, NOTE_RESET = 2, NOTE_TRIM = 4, NOTE_DROP = 8,
   NOTE_RECOVER = 16,              /* untrimmed AAC block; preserve the reserve */
   NOTE_END = 32,                  /* drain the carry; no decoded input in this slot */
   NOTE_ALAC = 64,                 /* ALAC geometry; NOTE_TRIM also requires a valid count */
+  NOTE_MP3_TAIL = 128,            /* hold records possible padding pending natural EOF */
 };
 
 struct note {
@@ -83,7 +85,7 @@ TRIM_STATE struct {
    * block that failed a check, or the decoder disagreeing with the count):
    * an AAC track's end is then removed by its padding count at the join. */
   uint32_t uncertain;
-  uint32_t tail, tail_known;      /* AAC frames decoded after the last audible one */
+  uint32_t tail, tail_known;      /* known AAC tail or tentative MP3 tail */
   uint32_t pending_drop;          /* for the next track's first note */
   uint32_t first;                 /* trace budget; retain field for released state ABI */
   uint32_t tail_removed;          /* padding already excluded before recovery */
@@ -456,7 +458,8 @@ void gapless_trim_start(const uint8_t *engine, uint32_t decoder) {
   DIAG_INC(DG_START);
   DIAG_CORE(DGC_START);
   DIAG_EV(0x09);
-  if (!rd32(engine, ENGINE_RUNNING)) {
+  int running = rd32(engine, ENGINE_RUNNING) != 0;
+  if (!running) {
     /* Output was stopped: nothing older can still be queued behind us. */
     producer.reset_pending = 1;
     producer.pending_drop = 0;
@@ -488,7 +491,7 @@ void gapless_trim_start(const uint8_t *engine, uint32_t decoder) {
   producer.tail_removed = 0;
   producer.uncertain = start_ms != 0;
   const void *queue = (const void *)(uintptr_t)rd32(engine, ENGINE_QUEUE);
-  if (same && producer.armed) {
+  if (same && producer.armed && producer.enabled) {
     /* The same selection decoding again: a restart, wherever it starts. */
     producer.uncertain = 1;
     if (codec == 0) {
@@ -499,9 +502,15 @@ void gapless_trim_start(const uint8_t *engine, uint32_t decoder) {
     return;
   }
   producer.codec = codec;
-  producer.enabled = producer.armed = 0;
+  /* A retained ring can still have aligned output and a partial carry,
+   * even when the successor has no timing. Keep the COP obligation to
+   * request a drain independent of the new selection's trim eligibility.
+   * The native reuse hook clears running on a cold reconfiguration. */
+  int supported = sdram((uintptr_t)queue) && stereo16(queue);
+  producer.armed = running && producer.armed && supported && (codec == 0 || codec == 10);
+  producer.enabled = 0;
   producer.tail = producer.tail_known = 0;
-  if (!cookie || same || !sdram((uintptr_t)queue) || !stereo16(queue))
+  if (!cookie || same || !supported)
     return;
 
   if (codec == 11) {
@@ -549,6 +558,10 @@ void gapless_trim_start(const uint8_t *engine, uint32_t decoder) {
     if (total >= end && total - end <= MAX_TAIL) {
       producer.tail = total - end;
       producer.tail_known = 1;
+    } else if (total > end) {
+      /* More packets remain than could be explained by bounded padding.
+       * Preserve priming removal and let the native reader determine EOF. */
+      producer.end = UINT32_MAX;
     }
   }
   producer.enabled = producer.armed = 1;
@@ -576,6 +589,8 @@ void gapless_trim_eof(void) {
   if (producer.enabled && producer.codec == 10 && producer.uncertain &&
       producer.tail_known && producer.tail)
     producer.pending_drop = producer.tail - producer.tail_removed;
+  if (producer.enabled && producer.codec == 0 && !producer.uncertain && producer.tail)
+    producer.pending_drop = producer.tail;
 }
 
 /* 0x116e94, the stock blocking EOF drain. It cannot see the CPU's private
@@ -755,6 +770,24 @@ void gapless_trim_publish(const uint8_t *engine, uint32_t decoder) {
         hi = alac_frames;
         flags |= NOTE_ALAC;
       }
+#if !defined(GAPLESS_ALAC_OVERLAY) || defined(GAPLESS_R52_AUDIO)
+      /* A headerless MP3 has no independent packet count. Keep a possible
+       * tail in the CPU FIFO until natural EOF confirms it. More decoded
+       * samples than bounded padding invalidate the cut, including the
+       * frames already held. The original ALAC-only overlay lacks the
+       * companion EOF hook, so this requires the full playback update. */
+      if (codec == 0 && hi < frames) {
+        producer.tail += frames - hi;
+        if (producer.tail > MAX_MP3_TAIL) {
+          producer.end = UINT32_MAX;
+          producer.tail = 0;
+        } else {
+          flags |= NOTE_MP3_TAIL;
+          hold = producer.tail;
+        }
+        hi = frames;
+      }
+#endif
       if (codec == 10 && producer.tail_known && !tail_mode && hi < frames) {
         uint32_t removed = frames - hi;
         uint32_t left = producer.tail - producer.tail_removed;
@@ -967,7 +1000,11 @@ uint32_t gapless_trim_output(uint32_t bytes, const uint8_t *queue) {
     return 4 * out;
   }
   uint32_t max_block = flags & NOTE_ALAC ? ALAC_FRAMES : MAX_BLOCK;
-  if (flags & NOTE_ALAC)
+  uint32_t withheld = 0;
+  if ((flags & NOTE_MP3_TAIL) && hold <= MAX_MP3_TAIL) {
+    withheld = hold;
+    hold = withheld > HOLD + MP3_FRAMES ? withheld : HOLD + MP3_FRAMES;
+  } else if (flags & NOTE_ALAC)
     hold = MIN_OUT;
   else if (hold < HOLD || hold > HOLD + MAX_TAIL)
     hold = HOLD;
@@ -982,6 +1019,8 @@ uint32_t gapless_trim_output(uint32_t bytes, const uint8_t *queue) {
       if (fifo_len)
         TRACE(0x153, fifo_len, frames, capacity_frames);
       uint32_t out = flush_into(buffer, frames, capacity_frames);
+      if (out)
+        output_started = 1;
       DIAG_SET(DG_OUT_LAST, out);
       return 4 * out;
     }
@@ -1005,7 +1044,7 @@ uint32_t gapless_trim_output(uint32_t bytes, const uint8_t *queue) {
     if (out > capacity_frames)
       out = real = capacity_frames & ~(uint32_t)(ALIGN - 1);
   }
-  else if (fifo_len >= MIN_OUT)
+  else if (fifo_len >= MIN_OUT + withheld)
     out = real = MIN_OUT;          /* borrow from the held frames */
   else if (!output_started) {
     /* Cold start: a full block of leading silence keeps the first
@@ -1031,7 +1070,7 @@ uint32_t gapless_trim_output(uint32_t bytes, const uint8_t *queue) {
      * blocks longer than HOLD, normally padding after a track's last
      * audible frames. Play those frames, then silence. */
     out = MIN_OUT;
-    real = fifo_len;
+    real = fifo_len > withheld ? fifo_len - withheld : 0;
     for (uint32_t i = real; i < out; ++i)
       buffer[i] = 0;
     DIAG_INC(DG_FILL);

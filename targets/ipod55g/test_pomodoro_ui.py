@@ -173,6 +173,27 @@ class PomodoroUI(unittest.TestCase):
         m.command_ui(-0x5503)
         self.assertEqual(m.state(),(0,0,0,1500,0))
 
+    def test_four_rounds_resume_and_reset(self):
+        m=UI(self.image,self.symbols)
+        m.command_ui(-0x5500)
+        self.assertEqual(m.text(0x7122),'Focus 1 of 4')
+        m.command_ui(-0x5502)
+        m.set_time(dt.datetime(2026,11,25,12,1))
+        m.command_ui(-0x5502)
+        self.assertEqual(m.text(0x7124),'Resume')
+        m.command_ui(-0x5502)
+        start=dt.datetime(2026,11,25,12)
+        for minutes,label in ((25,'Break'),(30,'Focus 2 of 4'),(60,'Focus 3 of 4'),
+                              (90,'Focus 4 of 4'),(115,'Long Break'),(130,'Focus 1 of 4')):
+            m.set_time(start+dt.timedelta(minutes=minutes))
+            m.deliver()
+            m.notifications.clear()
+            m.event()
+            self.assertEqual(m.text(0x7122),label)
+            self.assertTrue(any(0x7122 in event for event in m.notifications))
+        m.command_ui(-0x5503)
+        self.assertEqual(m.text(0x7124),'Start')
+
     def test_leave_stops_only_refresh_background_timer_keeps_running(self):
         m=UI(self.image,self.symbols)
         m.command_ui(-0x5500);m.command_ui(-0x5502)

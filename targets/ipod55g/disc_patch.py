@@ -10,7 +10,10 @@ from pomodoro_patch import branch
 # Kinds are ARM branch, ARM linked branch, conditional EQ branch and pointer.
 HOOKS = (
     (0x0cc810, 0xebff6e58, 'discs_index_alloc', 'bl'),
+    (0x0cc894, 0xe3a07000, 'album_scan_hook', 'b'),
     (0x0cc960, 0xebffb56e, 'discs_finish_index_hook', 'bl'),
+    (0x0d0b04, 0xebff2f76, 'albums_lookup', 'bl'),
+    (0x0d0b94, 0xebff0438, 'albums_compare', 'bl'),
     (0x19eccc, 0xeb02e163, 'discs_selected_song', 'bl'),
     (0x1e8508, 0xeb01b1af, 'discs_visible_count', 'bl'),
     (0x23a164, 0xe59420b4, 'discs_previous_hook', 'b'),
@@ -25,6 +28,11 @@ HOOKS = (
 
 # Extra stock words consumed by the inline trampolines.
 FALLTHROUGHS = (
+    (0x0cc898, 0xea00002b),
+    (0x0cc958, 0xe59d0004),
+    (0x11443c, 0xe5d50c95),
+    (0x0d0b08, 0xe3500000),
+    (0x0d0b98, 0xe3500000),
     (0x0cc964, 0xe59d0018),
     (0x0cc968, 0xe580bc88),
     (0x23a168, 0xe0401005),

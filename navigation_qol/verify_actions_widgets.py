@@ -14,6 +14,11 @@ from native_fixture import NativeMachine, ScriptVM, load_image
 from verify_resources import directory, records, word
 
 
+def action_row(image, original):
+    """r59 moved Playing Next ahead of all six original actions."""
+    return original + int(image[0x766b8:0x766bc] in (b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0'))
+
+
 class ActionsDisplayFixture:
     TASK = 0x10018000
     RENDERER = 0x10012000
@@ -109,6 +114,8 @@ class NativeActionsWidgets(unittest.TestCase):
                          [0x6100, 0x6101, 0x6102])
         commands = (2538, 2539, 2155, 2155 if self.stock_repeat else 2542) + ((2160,) if self.with_sleep else ())
         commands += (2542,) if self.with_otg else ()
+        if m.read(0x4b0) > 0x1453465c:
+            commands = (2559, *commands) if action_row(self.image, 0) else (*commands, 2559)
         self.assertEqual(m.read(m.menu + 0xa0), len(commands))
         group = m.read(m.menu + 0xe8)
         self.assertEqual(m.call(0x6ce68, group), len(commands))

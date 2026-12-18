@@ -1,4 +1,4 @@
-"""Execute the 4G About version getter and stock font for an r50 or r51 package.
+"""Execute the 4G About version getter and stock font for r50 through r68.
 
 The native string conversions and UI property getter run unchanged. Font
 initialization/measurement use the stock implementation; framebuffer storage,
@@ -7,6 +7,7 @@ Run repository Python outside the macOS sandbox for Unicorn JIT access.
 """
 import argparse
 import json
+import struct
 from pathlib import Path
 import unittest
 
@@ -18,7 +19,7 @@ from verify_resources import directory
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'build/navigation-qol-complete/iPod_4.3.1.1-gapless-navigation-complete-r36.ipsw'
-REVISIONS = (50, 51)  # packages this tree's validators accept
+REVISIONS = tuple(range(50,69))
 OUT, UI = 0x10010000, 0x10018000
 
 
@@ -31,7 +32,7 @@ class AboutVersion(unittest.TestCase):
         # The builder under test always writes this tree's own revision.
         from about_version import DISPLAY_VERSION as built
         self.assertEqual(metadata['display_version'], built)
-        self.assertEqual(built, f'3.1.1 / r{REVISIONS[-1]}')
+        self.assertEqual(built, '3.1.1 / r51')  # disc_build.py stays reproducible
         self.assertEqual(len(image), len(before))
         self.assertEqual(image[:0x766a4], before[:0x766a4])
         self.assertEqual(image[0x766d0:], before[0x766d0:])
@@ -81,8 +82,24 @@ class AboutVersion(unittest.TestCase):
 
     def test_existing_about_controls_resources_and_scripts_are_preserved(self):
         before, after = directory(load_image(BASE)), directory(self.image)
+        if self.display.endswith(('r52', 'r53', 'r54', 'r55', 'r56', 'r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')):
+            from r52_resources import install_resources
+            from r52_build import BASE as released
+            parent = bytearray(load_image(released))
+            install_resources(parent, disc=self.display.endswith(('r64', 'r65', 'r66', 'r67', 'r68')), search_pin=self.display.endswith(('r53', 'r54', 'r55', 'r56', 'r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')),
+                              revised=self.display.endswith(('r54', 'r55', 'r56', 'r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')),
+                              nested=self.display.endswith(('r55', 'r56', 'r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')), strip=self.display.endswith(('r56', 'r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')),
+                              editor=self.display.endswith(('r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')), mixed=self.display.endswith(('r58','r59','r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')),
+                              recent=self.display.endswith(('r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')), queue_first=self.display.endswith(('r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')))
+            before = directory(bytes(parent))
         for tag, (_, entries) in before.items():
-            self.assertEqual(after[tag][1], entries, tag)
+            actual = after[tag][1]
+            self.assertEqual(actual.keys(), entries.keys())
+            for key, data in entries.items():
+                if tag == 'View' and self.display.endswith(('r52', 'r53', 'r54', 'r55', 'r56', 'r57', 'r58', 'r59', 'r60', 'r61', 'r62', 'r63', 'r64', 'r65', 'r66', 'r67', 'r68')):
+                    data = data.replace(struct.pack('<4I', 140, 1250, 8, 25),
+                                        struct.pack('<4I', 140, 1250, 4, 25))
+                self.assertEqual(actual[key], data, (tag,key))
 
     def test_native_version_font_fits_existing_english_row(self):
         m = raster_machine(self.image, (0, 0, 128, 160), (0, 0, 128, 160),

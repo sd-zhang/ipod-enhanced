@@ -27,6 +27,11 @@ Clock's own navigation remains native. Focus lasts 25 minutes, short breaks
 5 minutes and the break after four Focus rounds 15 minutes. Runtime state is
 volatile; reboot starts stopped at Focus 25:00.
 
+r27 displays Focus 1 of 4 through Focus 4 of 4, Break and Long Break.
+Refresh compares both phase and round for delayed deliveries. A running
+phase offers Pause. A partial phase offers Resume when paused. The RTC
+schedule and alarm ownership are unchanged.
+
 ### RTC ownership
 
 | Interface | Verified contract |
@@ -270,7 +275,7 @@ Menu `Menu 0x6018` has 28. The stock Stopwatch records are indexes 16 and 17,
 respectively. The customization Extras heading precedes Clock and Stopwatch.
 
 Adding records and a preference bit alone is insufficient. Stock script 3996
-explicitly enumerates Main Menu keys. For each key it calls 3995, which invokes
+explicitly enumerates Main Menu keys. For each ordinary key stock calls 3995, which invokes
 Settings selector `0x1b3`, native `0x193470`. Scripts 3994/3993 pass that Boolean
 to renderer selector `0xbe`, native `0x19ed58` → `0x19f058`. That consumer
 changes native item visibility and refreshes its filtered model. Native
@@ -282,7 +287,9 @@ aligned function-pointer literals in the image. The get function also has
 the Settings VM binding at `0x4fd118`. All of these paths converge on the
 patched calls. The original mapper, its holes, and all stock key behavior are
 preserved. The native keys use mask `0x1fffbfff`; existing Alarm Backlight owns
-bit29 (`0x20000000`). Pomodoro uses bit30 (`0x40000000`).
+bit 29 (`0x20000000`). Pomodoro uses bit 30 (`0x40000000`). Playing Next
+uses bit 31 (`0x80000000`) from r27. From r31 Recently Added uses
+bit 14 (`0x4000`), the gap in the stock mask.
 
 ### Integration contract
 
@@ -300,16 +307,21 @@ or new global state.
 | `0x66c94c` | linked `alarm_setting_get` | `pomo_home_setting_get` |
 | `0x66c950` | linked `alarm_setting_set` | `pomo_home_setting_set` |
 
-The two wrappers recognize only key `0x7120`; every other setting chains to
-the existing alarm wrapper. Pomodoro writes use native `0x19351c` → mask
+The wrappers handle Pomodoro (`0x7120`) and Playing Next (`0x7110`). Every
+other setting chains to the existing alarm wrapper. Both use native `0x19351c` → mask
 setter `0xb34ac`, including native dirty tracking. On, Off and Cycle use the
 same native property identifiers as other customization rows.
 
-Resource allowlist additions are `Menu 0x5e1e`, `Menu 0x6018`, and `Str 0x7126`.
+The pinning module changes `Menu 0x5e1e` and `Menu 0x6018` and adds
+indented labels `Str 0x7126` and `Str 0x7117`. Playing Next follows
+Search in both menus. Recently Added precedes Playlists, with property
+`0x7130`, indented label `0x7136` and command 5107.
+Command 5104 falls back to Music when the queue
+is empty. The two Pomodoro records follow Stopwatch.
 The plain `0x7120` Pomodoro caption and OPEN atom 5111 are supplied by the
 Pomodoro UI module. `0x7126` is the indented `\u2003\u2060Pomodoro` caption.
-Both new records clone their own menu's Stopwatch record and are inserted
-immediately below it. Main Menu keeps its stock submenu bitmap/provider and
+Both Pomodoro records clone their menu's Stopwatch record.
+Main Menu keeps its stock submenu bitmap/provider and
 uses action `5111*4+2`; customization keeps native Cycle action `4320*4+2`,
 Settings provider `0x6000`, and property key `0x7120`. All stock rows remain
 byte-for-byte unchanged and in their original order.
@@ -317,18 +329,21 @@ byte-for-byte unchanged and in their original order.
 TCmd allowlist addition is existing function 3996. Its complete original
 record SHA-256 is
 `b901c43fd9ec78fb95f50ea52c87e19f3a3cb52db0b7ff4e1c2b7cec027d0f7e`.
-`script_updates` inserts `3995(0x7120)` immediately after `3995(0x5f85)`,
-increases the single outer conditional's displacement by the 11 inserted bytes
-(`0x146` → `0x151`), preserves the native header/stack size and trailer, and
-updates the even code length. The outer guard still skips work outside Main Menu.
+`script_updates` inserts keys `0x7120` after `0x5f85`, `0x7110` after `0x5f8b`
+and `0x7130` before `0x5f96`. From r31 the 27 ordinary rows follow the
+stock `0x6d03` row's calling convention. Script 3996 reads each preference
+and supplies the menu ID to 3993 directly, saving two script calls per row.
+The original Boolean conversion, special device queries and event order
+remain intact. The builder adjusts the Home-only branch and code length,
+preserving the original stack limit and trailer.
 
 ### Persistence and reset
 
 Native preferences store the Main Menu mask at `preferences+0xb34`, serialized
-at file offset `0xb2c`. Native defaults `0x0e180201` leave Pomodoro unpinned.
+at file offset `0xb2c`. Native defaults `0x0e180201` leave all three shortcuts unpinned.
 The existing Alarm Backlight Main Menu reset wrapper restores those defaults
-while preserving only bit29, so it also removes the Pomodoro pin. Native full
-reset restores defaults for both settings. No additional reset patch is used.
+while preserving only bit 29, so it also removes all three pins. Native full
+reset restores the default settings. No additional reset patch is used.
 
 ### Verification
 
@@ -348,7 +363,9 @@ preservation, and unrelated serialized preference data.
 The widget fixture supplies resource registry/provider lookups, allocation,
 current-screen state, and external event publication. Four unrelated stock
 device-query scripts (3997, 3998, 3999, 4001) return true in that fixture;
-the shipped 3996 and its native visibility helpers execute unchanged. No
+the shipped 3996 and its native visibility helpers execute unchanged. A
+separate test compares all stock renderer arguments against Apple's 3996
+with four preference masks. No
 mock implements pin state, row filtering, settings selection, or persistence.
 
 The visibility regression is essential: correct row records and persistence

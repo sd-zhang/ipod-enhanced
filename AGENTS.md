@@ -30,7 +30,8 @@ connector; this is the user's standing preference.
 Follow [the local pre-push rules](docs/BUILDING.md#pre-push-checks). Their source
 is this repository's `.pre-commit-config.yaml`, `requirements-dev.txt` and
 `release_tools/verify_repository.py`; no TREX checkout is needed.
-Install both hooks with `.venv/bin/python -B release_tools/install_hooks.py`.
+Install pre-commit, commit-msg and pre-push with
+`.venv/bin/python -B release_tools/install_hooks.py`.
 
 - Work on a branch, keep unrelated edits, inspect the full diff and new files,
   and stage explicitly reviewed paths. Never use `git add .` or `git add -A`.

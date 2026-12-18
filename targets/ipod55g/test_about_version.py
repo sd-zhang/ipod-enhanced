@@ -229,6 +229,256 @@ class AboutManifest(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, 'start gate revision|(disk hold|read-ahead skip) form revision'):
                 verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
 
+    def test_r26_actions_guard_cannot_ship_under_the_r25_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=25, VERSION_TEXT='1.3 / r25'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Actions target revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_r27_queue_cannot_ship_under_the_r26_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=26, VERSION_TEXT='1.3 / r26'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Playing Next revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_r28_timer_cannot_ship_under_the_r27_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=27, VERSION_TEXT='1.3 / r27'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Sleep Timer revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_r29_indicator_cannot_ship_under_the_r28_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=28, VERSION_TEXT='1.3 / r28'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Sleep indicator revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_recent_albums_cannot_ship_under_the_r30_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=30, VERSION_TEXT='1.3 / r30'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Recently Added revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_queue_listeners_cannot_ship_under_the_r49_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=49, VERSION_TEXT='1.3 / r49'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'queue listener revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_usb_artwork_cannot_ship_under_the_r48_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=48, VERSION_TEXT='1.3 / r48'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'USB artwork revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_usb_resume_cannot_ship_under_the_r47_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=47, VERSION_TEXT='1.3 / r47'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'USB resume revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_music_refresh_cannot_ship_under_the_r46_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=46, VERSION_TEXT='1.3 / r46'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Music refresh revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_sorted_id_changes_cannot_ship_under_the_r45_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=45, VERSION_TEXT='1.3 / r45'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'sorted ID revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_songs_changes_cannot_ship_under_the_r44_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=44, VERSION_TEXT='1.3 / r44'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Songs revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_song_opening_changes_cannot_ship_under_the_r43_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=43, VERSION_TEXT='1.3 / r43'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'song opening revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_text_and_listener_changes_cannot_ship_under_the_r42_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=42, VERSION_TEXT='1.3 / r42'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'text and listener revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_render_and_list_changes_cannot_ship_under_the_r41_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=41, VERSION_TEXT='1.3 / r41'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'render and list revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_repaint_cannot_ship_under_the_r40_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=40, VERSION_TEXT='1.3 / r40'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'slide repaint revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_song_start_changes_cannot_ship_under_the_r39_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=39, VERSION_TEXT='1.3 / r39'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'song start revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_list_handler_changes_cannot_ship_under_the_r38_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=38, VERSION_TEXT='1.3 / r38'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'list handler revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_queue_changes_cannot_ship_under_the_r37_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=37, VERSION_TEXT='1.3 / r37'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'queue revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_ui_changes_cannot_ship_under_the_r36_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=36, VERSION_TEXT='1.3 / r36'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'UI revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_artwork_changes_cannot_ship_under_the_r35_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=35, VERSION_TEXT='1.3 / r35'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'artwork revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_bitmap_changes_cannot_ship_under_the_r34_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=34, VERSION_TEXT='1.3 / r34'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'bitmap revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_render_changes_cannot_ship_under_the_r33_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=33, VERSION_TEXT='1.3 / r33'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'render revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_disc_ending_cannot_ship_under_the_r32_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=32, VERSION_TEXT='1.3 / r32'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'End of Disc revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_full_sleep_labels_cannot_ship_under_the_r31_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=31, VERSION_TEXT='1.3 / r31'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Sleep label revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
+    def test_r30_album_scan_cannot_ship_under_the_r29_label(self):
+        from unittest.mock import patch
+        import about_version
+        with TemporaryDirectory(dir=EVIDENCE) as directory:
+            candidate = Path(directory)/'mislabelled.ipsw'
+            with patch.multiple(about_version, REVISION=29, VERSION_TEXT='1.3 / r29'):
+                build(Path('iPod_25.1.3.ipsw'), candidate)
+            with self.assertRaisesRegex(AssertionError, 'Album scan revision'):
+                verify_package.verify(candidate, Path('iPod_25.1.3.ipsw'))
+
     def test_withdrawn_r21_label_is_not_accepted(self):
         from unittest.mock import patch
         import about_version

@@ -13,7 +13,9 @@ status documents.
 - [Now Playing actions](#now-playing-actions)
 - [Disc headings and numeric scrolling](#disc-headings-and-numeric-scrolling)
 - [Playback queue creation](#playback-queue-creation)
+- [USB queue restoration](#usb-queue-restoration)
 - [Script-global lookup](#script-global-lookup)
+- [Shared drawing routines](#shared-drawing-routines)
 - [Clicker output choices](#clicker-output-choices)
 - [End-of-track handover](#end-of-track-handover)
 - [Stock media-type filtering](#stock-media-type-filtering)
@@ -21,6 +23,117 @@ status documents.
 
 [Clock, Pomodoro, Main Menu integration and alarms](CLOCK_NATIVE.md) share a
 separate reference because their timers, widgets and backlight ownership interact.
+
+## Shared drawing routines
+
+r44 combines the four-byte listener lookup and delivery at `0x14a370`.
+It reloads the live vector on each iteration, updates the linked iterator
+and uses Apple's callback site. The existing path still handles sentinels,
+other vector types and out-of-range positions. No refresh is suppressed.
+
+r43 handles black text on white RGB565 pixels at `0x109840`. The
+mode 0x21 caller has already converted the ink and clipped the glyph.
+A read-only table maps each packed coverage byte to a pair of native
+shades. The loop handles both nibble alignments and single pixels at
+the edges. A transparent pair leaves the destination untouched.
+The first nonwhite destination returns to the original loop at the
+current pixel. Other inks, converters, pitches and unsupported bounds
+use the existing renderer. No framebuffer rows survive between draws.
+
+At `0x14a2f8` the UI dispatcher always requests the initial position
+of a linked iterator. [ui_fast.S](ui_fast.S) links it to the live
+vector and sets the previous, current and next indices directly. At
+the end marker it reads the current count again. Nested broadcasts,
+removals and callbacks keep their native order. In particular the
+four popup notifications still run when the model is already hidden.
+An alias change can leave a visible widget bound to a hidden model.
+See the [r43 comparison](../../docs/FIRMWARE_RELEASES.md#55g-r43) and
+[d22 capture](../../docs/KNOWN_ISSUES.md#performance-and-playback-limits).
+
+r42 moves the choice of how to copy a partial eight-word block out of
+the row loop. For two to 160 aligned words at equal 640-byte RAM pitches,
+each row starts with zero to seven words and continues through whole
+blocks. The existing clipping, mask and overlap checks still apply.
+The separate single-word entry keeps Apple's source read, destination
+read and store in order, including for overlapping rows. A full mask
+lets the two byte reversals cancel. Other masks use the native loop.
+
+The list event entry in [disc_fast_scroll.S](disc_fast_scroll.S) checks
+the Songs view ID and high byte of the gesture marker before entering
+the C handler. All other deliveries go directly to the same list handler
+at `0x23b704`. The dispatcher still visits each listener in order.
+The timer, snapshot sequence, transfer sizes and completion waits are
+unchanged. [Performance limits](../../docs/KNOWN_ISSUES.md#performance-and-playback-limits)
+distinguishes the host instruction counts from elapsed time.
+
+During an active horizontal slide, a window update can arrive before the
+next animation timer. At `0x202f80` stock redraws the previous positions.
+In r41 [slide_repaint.S](slide_repaint.S) samples the animation clock on
+that redraw. It uses Apple's native millisecond rounding, easing table
+and even-pixel alignment. Only the four horizontal edges of the two
+destinations can advance. The compositor still draws once, including
+when a damaged screen needs the same frame again.
+
+The hook requires two live views, a complete snapshot, an output clip
+covering the slide, the normal 320-pixel travel and 300 ms duration, and
+two contiguous frames. Other modes and expired, stationary or backward
+samples use the existing positions. The timer owns progress messages,
+completion and teardown. See [r41](../../docs/FIRMWARE_RELEASES.md#55g-r41)
+for the timing replay and its limits.
+
+The r41 aligned RAM copy in [render_fast.S](render_fast.S) selects its
+starting pair of loads and stores once per rectangle. Each pair copies
+eight words. A row can use at most 20 pairs and seven trailing words.
+The 640-byte pitch, RAM bounds, alias, mask and size checks still precede
+that selection. Embedded bitmaps keep their separate pitch handling.
+At both recorded redraw times the 320 × 216 host replay used 12,583
+ARM instructions, down from 21,207 in r40. The number of pixels
+written to the display buffer is unchanged.
+
+r39 shortens type 13 property delivery after the disc gesture handler.
+The list at `0x23b704` and base view at `0x21ae14` require an ID match
+at `+0x1c`, even for a wildcard property. The intervening visibility
+handler at `0x17e974` can also match `+0x9c` when bit 1 of `+0x74` is
+set. [list_event.S](list_event.S) returns zero only if neither binding can
+match. All possible matches and all other event types execute the original
+handler. Registration, dispatch order, gesture cancellation, drawing and
+timers stay unchanged. See [r39](../../docs/FIRMWARE_RELEASES.md#55g-r39)
+for synthetic costs and [d21](../../docs/FIRMWARE_RELEASES.md#55g-ui-timing-diagnostics)
+for the observed song openings.
+
+r37 adds a faster background fill and listener lookup to the r36 renderer.
+The menu transition still uses the native timer, easing curve, two
+snapshots and clipped compositor. Static views use the same drawing routines.
+
+| Site | Work removed |
+| --- | --- |
+| `0x121200` | Fill 16 interior words per iteration for opaque mode 0 on a 640-byte pitch. Keep both masked edge operations and use the original loop outside the checked RAM span, height or width. |
+| `0x14a378` | Read one element of the four-byte listener vector directly. Recheck the class, index, count and storage on every call so a callback can move or edit the list. Preserve the linked iterator and fall back to Apple for sentinels and other classes. |
+| `0x11d990` | Copy a single aligned full word per row without byte reversals on 640-byte RAM pitches. |
+| `0x11db34` | Copy up to eight words at a time on a 640-byte destination pitch. A RAM source can use a different pitch. Embedded bitmap reads must fit in the pinned resource region. Partial 16-bit edges are handled separately. |
+| `0x11db30` | When source and destination differ by one 16-bit pixel within a word, carry that pixel across word boundaries. Preserve the original nonzero-shift branch and use Apple's loop for unsupported shifts. |
+| `0xc5884`, `0xc5abc` | Combine 100- or 200-pixel packed rows with the background using native bitwise AND. The shifted case preserves the untouched half of each outer word. |
+| `0x116768` | Blend ARGB4444 directly into RGB565. Red and blue share a multiply in separate 16-bit lanes. Each weighted sum fits in 16 bits. Transparent pixels leave the destination untouched, and opaque pixels need no background read. |
+| `0x109e2c` | Blend pairs of 4-bit glyph pixels directly for the identity RGB565 converter. This fallback uses 16 native shades for black ink on white. Other colors retain the channel arithmetic, signed truncation and coverage values. |
+| `0x11e0cc`, `0x11e0d4` | Send the converted color directly to the native four-byte writer. |
+| `0x21f0d8`, `0x21f0dc` | Let the native alpha blender write the result in place. It reads both colors first. The zero-opacity path copies the destination onto itself. |
+
+The native artwork provider selects formats 1028 and 1029, with row pitches
+of 200 and 400 bytes. Views 25525 and 25528 combine pixels with the background.
+View 24556 copies them directly. Both paths reject possible overlap through
+the 32 MiB RAM alias and retain the original loops for other layouts.
+The artwork cache, disk reads and playback tasks are unchanged.
+
+`render_patch.py` checks the original loops, conversion functions and coverage
+table before writing. The package audit checks the destinations, linked ARM
+bytes and four in-place edits independently. `test_render_native.py` compares
+the packaged code with stock through the original exits, including both slide
+directions, row tails, address aliases, clipped glyphs and overlapping color
+buffers. `test_bitmap_native.py` exercises native bitmap dispatch, clipping,
+alpha rounding, black and colored text, cached covers, touching and overlapping
+buffers, and instruction budgets. `test_ui_fast_native.py` checks fill masks,
+row tails, bank boundaries, native callback order and iterator edits. The
+LCD, task scheduling and storage remain outside the host tests.
 
 ## Clicker output choices
 
@@ -71,16 +184,20 @@ the [pinned stock image](#stock-interface-evidence).
 
 ### Implementation and checked edits
 
-`actions.py` returns resource/script edits and checks the two native method-pointer
-words before changing them. `actions.c` has no persistent state or retained track,
-query, playlist or menu pointers. Nonnegative native selector calls fall through.
+`actions.py` checks both native method pointers and the MusicUI property
+bindings before changing them. The optional Home shortcut uses the existing
+[Main Menu preferences](CLOCK_NATIVE.md#native-consumers).
+Nonnegative native selector calls fall through.
 
 | OSOS offset | Expected little-endian bytes | Replacement |
 | --- | --- | --- |
 | `0x4fcd68` | `9c 96 1e 00` | linked `actions_artist` |
 | `0x4fcd78` | `04 8e 1e 00` | linked `actions_album` |
+| `0x670fa8` | `7c f3 21 00` | linked `actions_notify` |
+| `0x670fb0` | `4c 80 1e 00` | linked `actions_property` |
+| `0x670fc8` | `14 c6 1e 00` | linked `actions_row` |
 
-These are source member-pointer records, not the runtime table. Native initializer
+The first two are source member-pointer records. Native initializer
 `0x25aea0` reconstructs the runtime table at `0x10821690`, including discontinuities
 in the source records. For class 33, artist selector `0x10f` resolves to runtime
 `0x10821b70`; album selector `0x111` resolves to `0x10821b80`. Original targets are
@@ -98,6 +215,9 @@ the stock global/atom range (stock maximum header is 5093, exclusive):
 | 5095 / 5096 | Check album/artist metadata, reuse or rebuild safe parents, reread/apply filter, open stock Songs/Albums |
 | 5097 | Reconstruct Home 3969, normal Now Playing 4246, then actions screen when the caller rejects parent reuse |
 | 5098 / 5099 | Add/remove the live exact playlist entry; flash row on success |
+| 5101 / 5102 | Open Playing Next and show the queue at its playing position |
+| 5103 / 5104 | Play the selected entry or open the queue from Home |
+| 5105 / 5106 | Arm End of Track or End of Album in the shared Sleep Timer picker |
 
 Bytecode uses stock `3b` symbol, `35` member, `39` call frame, `3a` argument count,
 `58` integer, `22` negate, `07/08` branch on false/true, `02` discard, `43 05` true/return.
@@ -126,6 +246,75 @@ choice metadata: the native picker reads these from the selected row. The action
 clones that row and removes only its Clock menu visibility condition. Native
 selected-row getters, picker scripts 4326/4327 and selection script 4330 then
 read/write the global Sleep Timer setting.
+
+In r28, Menu `0xffffff04` preserves all six Apple choices and appends End
+of Track and End of Album. The new commands close the picker only after
+binding the playing or paused entry and its active decoder request.
+Settings selectors `0x198` and `0x199` still write and read Apple durations.
+Choosing an ending sets the minute timer to Off. Only the picker
+reads the temporary choice. A skip, queue replacement or duration change
+cancels the stop. Album mode requires forward order and compares just the
+next entry by album and artist, allowing a change of artist on compilations.
+
+r33 inserts End of Disc between End of Track and End of Album. Script
+5118 selects temporary value `0x711a`. It follows the same forward order
+as End of Album and stops at a disc change within that album. The native
+disc number is the halfword at track `+0x84`, with zero treated as disc 1.
+The comparison runs when binding a song, outside the position poll.
+
+`sleep_timer.h` checks both automatic advances in `0xd19d0`. The final
+track ignores the early gapless advance until its end position or the
+decoder stop event. Intermediate tracks use Apple's advance. After
+`0xa13e8` releases the request iterator, r28 calls native expiry directly.
+This leaves the ended entry selected.
+
+From r29, the poll first calls Apple's Next core `0xac4c4` with flags
+`0x11`. Bit 0 selects the stopped path at `0xac5c8`. The native selector
+`0xeb610` resets elapsed time, selects the successor or clears an exhausted
+queue. Native expiry `0x1d8cd0` still decides whether the system can sleep.
+The host tests run the selection and position reset with storage, playlist
+lookup, decoder and power boundaries supplied. Actual sleep and resume
+need device checks.
+
+Events `0x60000007/08` use Apple's show and hide scripts 4382/4383.
+While an ending is armed, the minute field `Str 0x641d` shows `Track` or
+`Album` from r32 and `Disc` from r33. Earlier builds used `Trk` and `Alb`.
+View `0x63b2` places it beside the clock in the Now Playing content
+pane `0x5e15`, below the separate 24-pixel title bar `0x5e05`.
+A timed selection returns this field to the stock provider. The temporary
+labels require no countdown or extra periodic wake.
+
+### Playing Next and shortcut selection
+
+From r27, Playing Next is the first row in each live queue context. The
+unavailable context keeps the five original actions. View `0x7110` uses
+the stock Songs container and a separate list (`0x7112`). Both the regular
+and scrolling title rows request the native speaker from MusicUI's bitmap
+provider with key `0x63e0`, as in `0x1ea324` and `0x1eba54`. Only the current
+position gets that bitmap, including when the same recording occurs twice.
+
+`playing_next.h` reads the existing order vector using the same shuffle and
+reverse fields as `0x235a54`. Each row resolves its live entry. Sixteen
+recent row identities cover the visible rows. Selecting a song requires the
+same manager, playlist, order, count, entry, ID and track as the painted row.
+MusicUI `0x1ede14` then calls `0xabaec` to play an existing position. A
+selection of the current position goes back to Now Playing without restarting.
+The native tests follow the selected entry to the audio service boundary.
+The viewer has no queue edit commands.
+
+r28 uses the static Playing Next title in both entry scripts. It removes
+the remaining-time scan. A list constructed before the queue opened
+could retain a row count of zero. After activating the view, the screen
+updates the list count and extent using `0x2395c8` and `0x23a2ec` when
+stale, then invalidates the list and selects the playing row. The ARM
+test starts with a retained empty widget and follows the native paint
+loop to the row labels. Hardware redraw timing is untested.
+
+Browse Album looks up the playing track in the filtered Songs index after
+4162 opens the list. The disc footer supplies its displayed row. Renderer
+selector `0xbc` at `0x19d4bc` selects it or defaults to the first song.
+Long Menu script 3970 retains both native vetoes. From Home it calls
+Backlight command 4215. All other screens follow the original path.
 
 ### Script, key, Renderer and history contracts
 
@@ -261,7 +450,7 @@ Music UI `+0x20` points to the native playing manager: `+4` is its raw playlist,
 `0xad56c` validates it. The playlist database owner is at `+0x0c`, header at
 `+0x28`, and header `+0x32` is its 16-bit count.
 
-`0x9c838(playlist,order,reverse,index)` resolves the exact active entry. Order is
+Apple's `0x9c838(playlist,order,reverse,index)` resolves the exact active entry. Order is
 2 if playlist byte `+0xec` has shuffle bit 0, otherwise 1; reverse is bit 1 of
 byte `+0xed`, matching the native SPlaylist accessors. Entry `+0` is its playlist,
 `+0x10` its nonzero identity, `+0x20` its track, and bit 0 of byte `+0x1d` marks
@@ -278,13 +467,27 @@ non-track entries which are rejected. Two entries may share the same track.
 
 These operations use the native `SDatabaseScope` constructor/destructor
 `0x17ca6c/0x17ca8c`, matching the ordinary mode-zero UI playlist wrappers. This
-scope does not itself acquire an exclusive lock. No new worker thread or pointer
-retention is introduced. Device playback/USB concurrency remains a hardware check.
+scope does not itself acquire an exclusive lock. Device playback/USB concurrency
+remains a hardware check.
 
-Selector operations `-5/-6/-7` select contextual View / Add / Remove. The label
-is chosen when showing the screen, and the operation rereads the live queue and
-index. A stale Add/Remove command cannot reverse its meaning after a queue change:
-it fails without mutation. Reentering the screen reevaluates the label.
+Through r25, the screen selected Add or Remove when it opened, but choosing
+that command could edit a different song if playback had advanced. In r26
+operation `-5` records six identity values for the database, queue, On-The-Go
+playlist, wrapper, entry ID and track. Operations `-6` and `-7` resolve the
+live entry again and compare all six values. They never dereference a saved
+address. A mismatch leaves the playlist and dirty flag alone, without a
+success flash. Remove consumes the selection before the native notification. Reopening
+Actions selects the new playing entry, including a duplicate of the same song.
+
+The pre-flash review found that a missing index can make `0x9c838` call
+`0x1120bc`, which allocates and traverses the playlist. The revised r26
+rejects an invalid header, absent database, full destination or stale edit
+before that work. On a miss Apple still builds the index. The caller then
+checks the playing manager, row, order flags, count and owners again before
+using the result. On a hit, `0xeae38` leaves explicit orders 1 and 2 alone.
+The fast path reads the same live vector at `+0x2fc + 4 * order` using
+Apple's reversal and bounds rules. Native tests compare this path with
+`0x9c838` in both orders and both directions.
 
 ### Executable evidence and limits
 
@@ -318,6 +521,54 @@ LCD rasterization, physical wheel timing, persistent OTG disk writes, or full
 Shuffle/Repeat playback effects.
 Device timing, visible transitions, persistent storage and playback concurrency
 require hardware evidence; see [validation status](../../docs/FIRMWARE_RELEASES.md).
+
+## Opening Albums and selecting an album
+
+The Albums builder at `0xd080c` checks each track. From r30 the call at
+`0xd0b04` uses the materialized album order when no folder entries are
+present. Missing indexes stay on Apple's lazy path. The equal-length test
+at `0xd0b94` skips collation for identical UTF-16 text after native setup.
+Apple still handles different text, section offsets, artwork, title IDs,
+the All row and index invalidation.
+
+Song selection script 4185 activates Songs through 4164. In the ordinary
+Albums path the player scans the library in album order. A 10-song album
+in a 1,200-track test library took 1,200 native album comparisons on stock,
+r25, r28 and r29. The disc headings run after that scan.
+
+From r30, `album_scan_hook` at `0xcc894` borrows the existing selector 6
+vector only while the native database lock is held. It requires an active
+album filter, a primary query, forward order and no section table. Missing
+indexes, reverse order, genre and composer filters use the original loop.
+The scan always preserves the vector order, including separated matches.
+Apple's allocation, disc footer, unlock and index publication are unchanged.
+
+The artist and album comparisons each remember just the last name on the
+stack. A different string ID always triggers a fresh read. Up to 48 UTF-16
+units can be compared with the saved copy. Any difference uses Apple's
+collation routine at `0x91c7c`. The native entry flags retain their original
+meaning and the code at `0x11443c` applies the remaining per-song filters.
+When the album count exceeds half the track count the scan uses the entire
+native predicate for each entry to avoid copying mostly unique names.
+
+### Recently Added
+
+From r31, Music starts with Recently Added. The optional Main Menu item
+uses the same entry script (5107). After the Music source reset, it opens
+the native Albums index and ranks up to 60 album rows by their newest
+nonzero Date Added. The 1.3 importer maps `mhit+0x68` to `track+0x54`.
+Dates are unsigned. Equal dates keep native album order. Each group starts
+at the next published album ID so later songs with equivalent names and
+different string IDs can promote the same album.
+
+The second pass borrows the sorted vector under the database lock when
+available, with native traversal as the fallback. The 728-byte snapshot
+stores dates, one-based source rows, IDs and two counts. It holds no
+database pointers. Screen 5108 refreshes the retained list after display
+and reuses the snapshot on Menu. Row labels and actions validate the index
+before translating a selection. Center, Hold and Play follow 4185–4187,
+including the native Songs view and On-The-Go flash on the visible row.
+Normal Albums, list repaint and playback never build the snapshot.
 
 ## Disc headings and numeric scrolling
 
@@ -534,6 +785,36 @@ boundaries. They do not establish real wheel timing, physical display behavior,
 audio continuity or full-device reliability. See [release receipts and hardware
 status](../../docs/FIRMWARE_RELEASES.md).
 
+## USB queue restoration
+
+Four calls handle USB restoration in [usb_resume.c](usb_resume.c).
+Capture at `0x1eda18` precedes Apple's stop and playlist teardown. The
+conditional call at `0x1ec30c` confirms entry to disk mode. Both successful
+database imports reach `0xb4c44`, while the empty fallback bypasses it.
+In r49 the return hook moves from `0x1ed324` to `0x1ed32c`. Apple finishes
+the UI refresh and re-enables the artwork providers before queue recovery.
+An active player or populated queue takes priority. A successful restore
+refreshes MusicUI and asks the native artwork manager at `0x1bfe84` for
+the selected ID once. This is the request normally made by audio open at
+`0x87dd4`. No decoder starts and no cover data crosses the USB session.
+
+The snapshot keeps the 64-bit database ID from `mhit+0x70`, the playback
+rank of each occurrence, the current row and elapsed milliseconds.
+No track pointers survive the handoff. The 272 KiB workspace plus a
+24-byte header lives beyond the r47 extension and below the native arena.
+Queues over 16,384 entries, unsupported media and invalid snapshots
+fall back to Apple’s normal behavior. A full restart loses the snapshot.
+
+The matcher walks at most 65,535 reloaded records once. Missing or
+ambiguous IDs drop out. Apple creates fresh entries in playlist order,
+with shuffle ranks assigned before index creation. Selection and seek
+leave the player paused. If the selected occurrence vanished, the first
+surviving later occurrence starts at zero. The queue ends if none survives.
+An insertion failure discards the incomplete queue. The native tests in
+[test_usb_resume_native.py](test_usb_resume_native.py) supply the USB,
+heap, file and notification boundaries. See the [release record](../../docs/FIRMWARE_RELEASES.md#55g-r49)
+for device validation status.
+
 ## Playback queue creation
 
 `playlist_cache.c` skips empty ordinary sort-index invalidations during native
@@ -576,14 +857,14 @@ retained pointer or batch-invalidation state is introduced. Callee-saved
 registers and stack balance are preserved. The three discovered direct callers
 at `0x96460`, `0xd671c` and `0xe2578` do not depend on returned condition flags.
 
-The builder patches only the entry word at `0x1137c4`, after SHA-256 checks of
+For invalidation the builder patches the entry word at `0x1137c4` after SHA-256 checks of
 the complete original outer loop and leaf. The independent package audit pins
 those same original contracts, validates the branch and extension bytes, and
 rejects any unlisted original code change.
 
 ### Native notifier and limits of the fixture
 
-A new playback queue does have a query listener. Native initialization uses
+The original benchmark includes one query listener. Native initialization uses
 `0x941d8(queue+0x30)`, `0x94184(query+0xca4, 0x110110, query)` and registration
 `0xa6b0c(queue+0x30, query+0xca4)`. Every clone emits `apli` (`0x61706c69`).
 The actual query callback returns at `0x110144`, without changing the query or
@@ -591,7 +872,8 @@ writing nonstack memory for this event. The profile executes these native
 initializers, registration, notifier and callbacks; omitting the valid notifier
 would not model the native queue.
 
-Measurements are retained in
+The two-listener fixture below also includes the database callback.
+Historical one-listener measurements are retained in
 `build/ipod55g-song-queue-review-01/listener-receipt.json` and
 `build/ipod55g-song-selection-01/candidate-profile-02.json`.
 
@@ -640,6 +922,231 @@ queue caches are empty during a real queue build has not been observed on
 hardware; a populated cache keeps r19 behavior. The profile script is
 `build/ipod55g-r20-review-01/queue_profile.py`.
 
+### r38 playback queue construction
+
+`0x196790` creates a playlist via `0xa9348`. The database listener at
+`db+0x7c` uses `0x102290`. The playlist is linked into the database before
+`0x1967e4` registers the query listener. Either callback can see the new
+queue. Through r44 every insertion checks all 244 cache slots. The
+bounded exception in r45 is described below.
+
+[queue_fast.S](queue_fast.S) changes three calls. It retains no array or sort table pointer across callbacks.
+
+| Call | Behavior |
+| --- | --- |
+| `0x938d8` | Read the current count and sort table for a valid source playlist and selectors 1–48. Use native lookup for missing indexes, aliases or rows outside the list. |
+| `0x939d8` | The accepted entry is non-null and its insertion position is zero. Check its owner and destination, then enter the original clone routine. |
+| `0x105054` | Deliver the clone's `apli` event to one or two listeners in reverse registration order. Recheck the live array and receiver after each call. Resume native iteration at the current slot on mismatch. Apple handles other listener counts, dispatch depth on return and removal cleanup. |
+
+The builder checks the original ARM routines before editing any call.
+The package audit checks the three destinations and all 432 helper bytes.
+See [release measurements](../../docs/FIRMWARE_RELEASES.md#55g-r38) for
+the comparison with r37.
+
+### r40 queue copying and selection
+
+[start_fast.S](start_fast.S) changes two calls. At `0x93994`, the filtered
+copy reads the per-entry result at `+0x1c` and accepts only one. Zero enters
+the native predicate at `0x1142d8` with its original frame. A null source
+sets the loop bound to zero and cannot reach this call.
+At `0xa8f84` the fixed-pool allocator clears aligned
+64-byte slots with four multiple stores. This applies to every user of that
+pool routine. Apple still selects, allocates and links blocks, handles empty
+pools and clears all other sizes. Cache invalidation still runs on each insert.
+
+When locating the selected song requires a reverse index, `0xff280` creates
+entry and row pairs. Only its conditional sort call at `0xff2dc` changes.
+[reverse_index.c](reverse_index.c) skips sorting strictly increasing entries
+within a signed span. It otherwise inlines the wrapping comparison and keeps
+the native partition, tie handling and insertion cutoff. Nonstandard calls
+and counts above 65,535 use Apple's general sort. The original index remains
+available for later lookups. See [r40](../../docs/FIRMWARE_RELEASES.md#55g-r40)
+for measurements and limits.
+
+### r44 song opening
+
+[song_open.S](song_open.S) handles three parts of queue copying.
+
+- After a cached rejection at `0x93994`, advance the source cursor over
+  consecutive entries marked 2. Check the live count and order pointer on
+  every row. A possible match, missing result or changed bound returns to
+  the original loop. Selectors outside 1–48 and lists with per-row metadata
+  checks always take the ordinary path. Only Apple advances the match count.
+- At `0xd1dfc`, take the first free aligned 64-byte cell in the native pool.
+  Apple handles refill, other sizes, ID assignment and owner binding.
+- At `0x104fcc`, link an ordinary song to a nonempty tail. Resume at
+  `0xd6704` before index invalidation, database notification and parent
+  traversal. The first insertion, explicit positions and groups stay native.
+
+[playlist_cache_scan.S](playlist_cache_scan.S) reads the same 244 owned
+words on every insertion, now in groups of twelve for the five arrays.
+An empty scan takes 279 ARM instructions. Listeners can still create an
+index between insertions. See the [r44 comparison](../../docs/FIRMWARE_RELEASES.md#55g-r44).
+
+### r45 Songs queue and selected row
+
+The reuse check at `0x9d568` compares the requested source ID against
+the playing clone's source ID in player state 1. It cannot select a
+different song in an existing queue. For a new selection `0x1960b0`
+owns the queue manager lock through replacement, copy, rank lookup
+and shuffle setup. Only then does `0x235a54` resolve the player entry.
+The player needs a complete queue at that point.
+
+[song_runs.S](song_runs.S) restricts the shortcut to ascending Songs
+copies from `0x1961b0`. Two cells in the initial block belong to playlist
+headers. The first insertion and each refill run normally. After them,
+[song_runs.c](song_runs.c) can copy ordinary songs from the current block
+without calling out. It checks the source, destination, dirty database,
+storage flags, pool, list links, query and all index fields before a run.
+It stops before any row that needs another service. Only an unfiltered
+leaf can acquire a cold predicate result inline.
+
+For `apli` the stock receivers at `0x110110` and `0x102290` return arithmetic
+results that the sender discards. A run folds these calls only for that
+exact active pair, in registration order with the expected contexts and
+no nested dispatch. Another observer, metadata work, a populated index,
+shuffle or a different pool layout takes the previous path. No run spans
+a refill or observer call. Each clone still receives its ID, both links,
+media flags and selection mapping in source order.
+
+At `0x196218`, ordinary playback needs one rank. The new path asks Apple
+for the forward table and checks the proposed row by clone pointer. If
+the pointer differs, it searches that table. The first later reverse
+lookup can still allocate and sort the reverse table. Existing reverse
+tables and shuffle take Apple's original path. See the
+[r45 comparison](../../docs/FIRMWARE_RELEASES.md#55g-r45).
+
+### r50 playlist notifications
+
+The import at `0xb4f8c` sets byte 3 of the library service. The database
+and playlist keep that service at +8. With the library ready, insertion
+at `0xd6770` sends a track change for each song. Every playlist registered
+at `0xa9468` can receive it. The r45 block copy previously required this
+flag to be clear, so its measurements missed the ready-library case.
+
+For the `mtri` mask `(0, 0x1000)`, Apple's receiver at `0xfc790` can set
+bit 1 of playlist +0x10c when bit 12 of +0x12c is set. Apple handles the
+first required write. [song_runs.c](song_runs.c) checks the current
+receiver list before each block and allows a copy only when every
+receiver would leave the data unchanged. The block still stops before a
+pool refill and requires an already dirty database, empty indexes and
+the original queue listeners.
+
+For individual clones, the calls at `0xa83e0` and `0x105054` check track
+and append notifications separately. A different mask, pending write,
+unknown callback, nested send or changed registration falls back to the
+prior path. The shared dispatcher is unchanged. See the
+[ready-library measurements](../../docs/FIRMWARE_RELEASES.md#55g-r50).
+
+### r46 first successor lookup
+
+Apple's first next-song query at `0x1968c0` can request the entry-ID
+index even when the forward order already exists. The index builder at
+`0x10feb0` calls the sorting wrapper at `0xddf94`. For selector 4 and
+descriptor `0x2aa3e8`, the comparator at `0x115a7c` compares the
+unsigned word at entry +16. At `0xddffc` r46 checks for strictly
+increasing IDs under the wrapper's existing lock. This is independent
+of titles, track IDs and the user's playback order.
+
+Only a fully ordered array of 2–65,535 entries skips the general sort.
+Equal IDs, wraparound, inversions and other selectors retain Apple's
+sort with the input untouched. The wrapper still builds and publishes
+the native index. See the [r46 comparison](../../docs/FIRMWARE_RELEASES.md#55g-r46).
+
+### r47 Music refreshes during song selection
+
+The [d24 recording](../../docs/KNOWN_ISSUES.md#performance-and-playback-limits)
+shows bursts of Music event `0x63800026` before the first window update.
+[music_refresh.S](music_refresh.S) tracks main-loop dispatches at `0x15174c`.
+Only a successful key-up selection at `0x1ebe88` opens the window. The
+initial refresh runs in full. A timer or unrelated message breaks the
+streak. Window updates, input and other dispatch types close the window.
+
+At `0x1ea760` Apple has already matched the selected rank and both ID
+words. The first event from `0x1ecfcc` still sends both bitmap properties.
+On consecutive matching deliveries within 60 ms, the hook can continue
+at `0x1ea9c4` after the two bitmap calls. It compares the manager, live
+queue, rank, ID, listener vector, count and storage. It holds no references
+to individual listeners. The 500 ms limit from selection and the interval
+check use unsigned differences on the native microsecond counter.
+
+The observer, list updates, display check and timer rearm still run for
+every event. No messages move in the queue. The checks cannot detect a
+listener replaced in place with the same count and storage. Check artwork
+and the playing marker after rapid song changes on hardware.
+
+### r51 slide priority and decoded audio
+
+The kernel ready list at `0x27e808` is in ascending priority order. The
+interface task runs at 52. The MP3 and AAC tasks started at `0x1b1d6c` run at
+7 and the PCM queue at 6. The second processor decodes the bitstream. These
+tasks do the remaining work on the main processor, about 203,000 ARM
+instructions for each AAC packet and 122,000 for each MP3 frame in the host
+fixtures. The artwork loader runs at 49, also ahead of the interface.
+
+[slide_priority.c](slide_priority.c) raises the interface to 7 from the slide
+clock at `0x202cec` until `0x202100`, which ends every slide. It then shares
+the processor with the decoder in arrival order and runs ahead of file, disk
+and artwork work. A decoder that is already running still finishes its queued
+packets first. The PCM queue stays ahead of both. No other task's priority is
+written. The loan needs all of these at the start and at each message:
+
+- The song is paused, or is playing with at least 4,000 ms left. The elapsed
+  time can be a 500 ms tick old.
+- The engine's format byte at `+0x2e34` is MP3 (0) or AAC (10). The file
+  parsers at `0x25f968` and `0x278058` write it. Other formats keep Apple's
+  order because their block length is not known here.
+- At least 12 of the 16 decoded slots are published (8) or queued to the
+  output (9). That is at least 0.25 s at any sample rate.
+- The level has not dropped three slots below its highest value. A drop
+  returns the loan for the rest of that slide.
+
+While a song is paused nothing drains, so only its state is checked. Format,
+level and time left count again at the first message after it resumes.
+
+Apple's active byte at transition `+0xb0` is the only record of a running
+slide. A stop from any task clears it, so a cancelled slide cannot borrow
+again, including one cancelled while it starts. Only the interface task changes
+its priority, using the same task test as Apple's Music bridge at `0x1e9470`.
+It reads the byte after raising itself and before every message. If another
+task cancels during a message, the interface can stay at 7 until the next one.
+It is then finishing that message or blocked. Only the slide's own timer and
+window redraws run on the loan, since some native code, such as the decoder
+stop at `0x4001d1ec`, polls a flag that another task clears. A slide whose
+timer never arrives ends at the first message after 600 ms.
+
+The display worker at 49 shares a lock with the slide. The call at
+`0x1651b8` gives that lock Apple's own priority inheritance, so file and disk
+work cannot hold up the worker while the slide waits for it.
+
+Music events `0x63800027` and `0x63800026` run on the interface task, where
+priority cannot help. During a slide `0x1eebcc` records them and returns. The
+moving frames are snapshots, so the update shows at the end of the slide.
+`0x202180` and `0x203108` are the only stores that clear the active byte. Each
+now also wakes the interface through `0x13d6d4` if anything is recorded. The
+recorded events then run together at Apple's priority, each once, time limits
+first. The first message 600 ms after the earliest recorded event posts the
+same wake-up, even if another slide is moving.
+
+The wake-up carries a static object and no event. Apple's handler at
+`0x13d368` calls the object and skips a null event, so nothing is allocated,
+constructed or freed. Apple's event constructor at `0x1300f4` does not check
+its allocations and writes through address 0 when they fail. Only the fixed
+message pool or the queue can refuse a wake-up. The events then stay recorded
+and the next message tries again.
+
+`test_slide_priority_native.py` creates the tasks with Apple's kernel
+services and runs its slide start and stop. A second task cancels at 2,562
+instruction boundaries, including Apple's own and those inside the drawing
+lock, and at 8,002 more with Music events arriving or held. The reverse order,
+where the interface preempts a stop in progress, is covered as well. 400
+seeded random schedules check the same rules. Other tests cover the order of
+ready tasks, each limit, the display lock and a decoder that gets no time
+during the loan, with single messages of up to 200 ms. Posting, the message
+pool, dispatch and event deletion are Apple's code. Any heap allocation in a
+wake-up or write into the OS image fails the test. Drawing, timers, the kernel
+queue and Music's two handlers are supplied. Device timing is not measured.
+
 ### Regression coverage
 
 `test_playlist_cache_native.py` executes original and patched ARM and checks:
@@ -650,6 +1157,8 @@ hardware; a populated cache keeps r19 behavior. The profile script is
   final return value, callee-saved registers and stack balance.
 - Native queue cloning with filtering, reverse order, selected-song mapping,
   shuffle exclusions, empty results, allocation failure and actual notifications.
+- Playback queue creation through refill, duplicate track references, observer
+  changes to source order and subsequent reverse lookup.
 - An empty-cache instruction budget and rejection of changed native contracts.
 - For r20, the scan against the helper alone: empty queues with unowned
   neighbors set, each of the 244 owned words with three values, a fully
@@ -720,10 +1229,12 @@ calls Next Track without that comparison.
 
 The threshold is the track's stop time or, when that is zero, the total at
 `+0x2998`, and is never above the total (`0xad194..0xad1bc`,
-`0xd1f88..0xd1fb0`). The total comes from the playback time table: `0xeb610`
-fills one 20-byte entry per queued track with start, stop and length from
-track `+0x5c`, `+0x60` and `+0x58`, and `+0x58` is the database length
-`mhit+0x28` in milliseconds.
+`0xd1f88..0xd1fb0`). The total comes from the playback time table.
+When there is no existing table, `0xeba1c` sets up one 20-byte entry for
+the selected track with start, stop and length from track `+0x5c`,
+`+0x60` and `+0x58`. The last field is the database length `mhit+0x28`
+in milliseconds. The loop at `0xeba54` accumulates the table durations.
+Its count at player `+0x2748` need not be the queue length.
 
 The engine reports its state through messages handled at `0xa05a8`. A type-0
 message stores its first payload byte as the engine state at global `+2` and

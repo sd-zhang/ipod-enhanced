@@ -12,7 +12,7 @@ import verify_actions
 from native_fixture import NativeMachine, load_image, APP
 from verify_actions import method, menu_machine
 from verify_resources import directory, records, word
-from verify_actions_widgets import ActionsDisplay, ActionsVMDisplay
+from verify_actions_widgets import ActionsDisplay, ActionsVMDisplay, action_row
 from unicorn import UC_HOOK_CODE
 
 UI, QUERY, PREFS, AUDIO, QUEUE, OTG, HEADER, CURRENT, TRACK = (
@@ -113,14 +113,19 @@ class OTGResources(unittest.TestCase):
     def test_context_menus_preserve_five_existing_rows_and_append_action(self):
         menus = directory(self.image)['Menu'][1]
         add, remove = map(records, (menus[0x6102], menus[0x6109]))
-        self.assertEqual(len(add), 6)
-        self.assertEqual(len(remove), 6)
+        enhanced = 0x6214 in directory(self.image)['View'][1]
+        self.assertEqual(len(add), 7 if enhanced else 6)
+        self.assertEqual(len(remove), len(add))
+        if action_row(self.image, 0):
+            self.assertEqual(add[0], remove[0])
+            self.assertEqual(word(add[0], 12), 2559 * 4 + 2)
+            add, remove = add[1:], remove[1:]
         self.assertEqual(add[:5], remove[:5])
         self.assertEqual([word(r, 12) for r in add[:5]],
                          [n * 4 + 2 for n in (2538, 2539, 2155, 2155, 2160)])
         strings = directory(self.image)['Str '][1]
         for row, command, label in ((add[5], 2542, b'Add to On-The-Go\0'),
-                                     (remove[5], 2543, b'Remove from On-The-Go\0')):
+                                     (remove[5], 2543, b'Stop & Remove\0' if enhanced else b'Remove from On-The-Go\0')):
             self.assertEqual(word(row, 12), command * 4 + 2)
             self.assertEqual(strings[word(row, 20)], label)
 
@@ -153,6 +158,7 @@ class OTGMutation(unittest.TestCase):
         m = NativeMachine(self.image)
         state(m, playing_otg=playing, count=count)
         m.added = mutation_services(m, fail_allocation=fail)
+        self.invoke(m, -5)
         return m
 
     def invoke(self, m, operation):
@@ -218,9 +224,10 @@ class OTGMutation(unittest.TestCase):
                 else:
                     m.write(AUDIO + 0x2a8, 0)
             m.hook(0x98b48, change)
-            self.assertEqual(self.invoke(m, -6), int(transition == 'track'))
+            follows = transition == 'track' and m.read(0x4b0) <= 0x1453465c
+            self.assertEqual(self.invoke(m, -6), int(follows))
             self.assertIn(('unlock', PREFS), m.events)
-            if transition == 'track':
+            if follows:
                 self.assertEqual(m.read(m.added + 0x18), 99)
             else:
                 self.assertFalse(any(e[0] == 'allocate' for e in m.events))
@@ -284,28 +291,30 @@ class OTGMenus(unittest.TestCase):
             m.call(0xdd19c, m.RENDERER, view, 0, 30, 300)
             m.run(2536, m.event)
             m.run(1888, m.event)
-            m.call(0xc60ac, m.menu, 5)
+            m.call(0xc60ac, m.menu, action_row(self.image, 5))
             events = []
             del m.hooks[0xaba84]
             m.hook(0xab854, lambda: events.append(m.reg(0)) or 1)
             m.hook(0xd915c, m.free)
             m.hook(0xd9a50, m.free)
             m.call(0x1b518, m.RENDERER)
-            self.assertEqual(len(events), 1)
-            self.assertEqual(m.read(events[0] + 12), command * 4 + 2)
-            self.assertEqual(m.call(0x80870, m.RENDERER, events[0]), 1)
+            # The seventh row also posts PSsv before the menu command.
+            expected = [0x50537376] if action_row(self.image, 0) else []
+            self.assertEqual([m.read(e+4) for e in events], expected + [0x6d656e75])
+            self.assertEqual(m.read(events[-1] + 12), command * 4 + 2)
+            self.assertEqual(m.call(0x80870, m.RENDERER, events[-1]), 1)
             self.assertEqual(m.read(m.read(APP + 0x104) + 8), 2015 * 4 + 2)
             self.assertEqual(bytes(m.cpu.mem_read(PREFS + 0xb46, 1)), b'\x01')
 
     def test_both_views_construct_six_selectable_rows(self):
         for view, command in ((0x6100, 2542), (0x6107, 2543)):
             m = ActionsDisplay(self.image, view=view)
-            self.assertEqual(m.read(m.menu + 0xa0), 6)
+            self.assertEqual(m.read(m.menu + 0xa0), 7 if m.read(0x4b0)>0x1453465c else 6)
             m.prepare_renderer()
             m.call(0xdd19c, m.RENDERER, view, 0, 30, 300)
-            m.call(0xd11c8, m.menu, 5)
-            self.assertEqual(m.call(0x96fc4, m.menu), 5)
-            item = m.call(0x6cebc, m.read(m.menu + 0xe8), 5)
+            m.call(0xd11c8, m.menu, action_row(self.image, 5))
+            self.assertEqual(m.call(0x96fc4, m.menu), action_row(self.image, 5))
+            item = m.call(0x6cebc, m.read(m.menu + 0xe8), action_row(self.image, 5))
             self.assertEqual(m.read(m.read(item + 0x10) + 8), command * 4 + 2)
 
     def test_open_chooses_context_and_success_pops_one_level(self):

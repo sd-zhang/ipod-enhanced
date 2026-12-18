@@ -16,6 +16,8 @@ from verify_actions_widgets import ActionsVMDisplay
 import verify_actions
 from verify_resources import ROOT, directory, records, word
 from verify_home import preferences, SETTINGS as SIMPLE_SETTINGS, OUT
+from verify_home import RECENT_KEY, RECENT_BIT, recent_pin
+from verify_home import SEARCH_KEY, SEARCH_BIT, search_pin, QUEUE_KEY, QUEUE_BIT, queue_pin, SORT_MASK
 from verify_home_flow import PreferencesDisk, visibility_machine, SETTINGS, PREFS, VALUE
 from unicorn import UC_HOOK_CODE
 from unicorn import arm_const as arm
@@ -84,13 +86,94 @@ class MenuCaptions(NativeMachine):
 
 
 class HomeIndent(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.shortcuts = SHORTCUTS
+        if search_pin(cls.image):
+            cls.shortcuts += ((SEARCH_KEY, SEARCH_BIT),)
+        if queue_pin(cls.image):
+            cls.shortcuts += ((QUEUE_KEY, QUEUE_BIT),)
+        if recent_pin(cls.image):
+            cls.shortcuts += ((RECENT_KEY, RECENT_BIT),)
+
+    def test_recent_shortcut_first_in_music_group(self):
+        if not recent_pin(self.image): self.skipTest('introduced in r62')
+        ui=MenuCaptions(self.image)
+        home,settings,music=(records(ui.groups['Menu'][1][k]) for k in (0x2512,0x278f,0x25ee))
+        self.assertEqual([ui.caption(r) for r in (home[1],settings[1],music[0])],
+                         ['Recently Added','\u00a0Recently Added','Recently Added'])
+        self.assertEqual(word(home[1],12),word(music[0],12))
+        self.toggle(1,RECENT_KEY,RECENT_BIT)
+        m=visibility_machine(self.image,0x81201)
+        for flag in (0,1,0):
+            m.write(PREFS+0xb34,0x81201 | flag*RECENT_BIT)
+            m.visibility.clear()
+            m.run(1879)
+            self.assertIn((0x2512,0x6250,3,flag),m.visibility)
+
+    def test_search_shortcut_uses_native_music_group_toggle(self):
+        if not search_pin(self.image):
+            self.skipTest('introduced in r53')
+        ui = MenuCaptions(self.image)
+        home, settings, music = (records(ui.groups['Menu'][1][k])
+                                 for k in (0x2512, 0x278f, 0x25ee))
+        key, bit = SEARCH_KEY, SEARCH_BIT
+        for rows, field, label in ((home, 32, 'Search'), (settings, 24, '\u00a0Search')):
+            index = next(i for i, r in enumerate(rows) if word(r, field) == 0x2606) + 1
+            expected = [key, 0x2604]
+            if queue_pin(self.image):
+                expected.insert(1, QUEUE_KEY)
+                queue_name = 'Playing Next' if self.image[0x766b8:0x766bc] in (b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else 'Playing Queue'
+                self.assertEqual(ui.caption(rows[index+1]), label.replace('Search', queue_name))
+            self.assertEqual([word(r, field) for r in rows[index:index+len(expected)]], expected)
+            self.assertEqual(ui.caption(rows[index]), label)
+        self.assertEqual(word(home[index], 12), word(music[-1], 12))
+        self.assertEqual(word(home[index], 12), 2563 * 4 + 2)
+        self.assertEqual(ui.groups['Str '][1][key], b'Confirm\0')
+        self.assertEqual(ui.caption(music[-1]), 'Search')
+        queue = records(ui.groups['Menu'][1][0x620e])
+        self.assertEqual([ui.caption(row) for row in queue],
+                         ['Move to Next', 'Remove', 'Clear Upcoming'])
+
+        self.toggle(index, key, bit)
+        if queue_pin(self.image):
+            self.assertEqual(word(home[index+1], 12), 2587 * 4 + 2)
+            self.toggle(index+1, QUEUE_KEY, QUEUE_BIT)
+
+    def toggle(self, index, key, bit):
+        m = ActionsVMDisplay(self.image, settings=SETTINGS, view=0x2790)
+        m.write(SETTINGS + 0x58, 0x10062000)
+        m.write(0x10062000, PREFS)
+        initial = 0x01081201  # alarm backlight disabled
+        m.write(PREFS + 0xb34, initial)
+        m.call(0xe7658, m.global_slot(0x9ba), m.object(27, SETTINGS))
+        for address in (0xc77d4, 0xcb554, 0xcdde8):
+            m.hook(address, lambda: 0)
+        m.prepare_renderer()
+        m.call(0xdd19c, m.RENDERER, 0x2790, 0, 30, 300)
+        m.call(0xc60ac, m.menu, index)
+        events = []
+        del m.hooks[0xaba84]
+        m.hook(0xab854, lambda: events.append(m.reg(0)) or 1)
+        m.hook(0xd915c, m.free)
+        m.hook(0xd9a50, m.free)
+        for expected in (initial | bit, initial):
+            events.clear()
+            m.call(0x1b518, m.RENDERER)
+            event, = [e for e in events if m.read(e + 4) == 0x6d656e75]
+            self.assertEqual(m.read(event + 12), 2155 * 4 + 2)
+            self.assertEqual(m.call(0x80870, m.RENDERER, event), 1)
+            self.assertEqual(m.read(PREFS + 0xb34), expected)
+            self.assertEqual(m.call(0x732d0, SETTINGS, 0x70724944, key, OUT), 1)
+            self.assertEqual(m.read(m.read(OUT)) & 0xffff, 0x27a1 if expected & bit else 0x27a2)
+
     def test_home_refresh_changes_the_real_shortcut_items_and_visible_count(self):
         m = home_actions(self.image)
         rows = records(directory(self.image)['Menu'][1][0x2512])
         group = m.read(m.menu + 0xe8)
         items = {key: m.call(0x6cebc, group, next(
             i for i, row in enumerate(rows) if word(row, 32) == key))
-                 for key, _ in SHORTCUTS}
+                 for key, _ in self.shortcuts}
         m.call(0xe7658, m.global_slot(0x9da), m.object(35, 0x10069000))
         m.hook(m.method_address(35, 0x179), lambda: 0)
         for selector in (0x10c, 0x10d):
@@ -103,11 +186,12 @@ class HomeIndent(unittest.TestCase):
                 self.assertNotEqual(item, 0, 'home visibility did not resolve its native menu item')
         m.cpu.hook_add(UC_HOOK_CODE, resolved_item)
         base_count = None
-        for enabled in (0, 0x100000, 0x200000, 0x800000, 0x4000, 0xb04000, 0):
+        bits = [bit for _, bit in self.shortcuts]
+        for enabled in (0, *bits, sum(bits), 0):
             with self.subTest(enabled=hex(enabled)):
                 m.write(PREFS + 0xb34, 0x81201 | enabled)
                 self.assertEqual(m.run(1879), 0xc0000002)
-                for key, bit in SHORTCUTS:
+                for key, bit in self.shortcuts:
                     self.assertEqual(m.call(0x5f900, items[key]), int(bool(enabled & bit)))
                 count = m.call(0x6ce68, group)
                 if base_count is None:
@@ -187,7 +271,7 @@ class HomeIndent(unittest.TestCase):
     def test_all_shortcut_bits_survive_native_save_reload_and_reset(self):
         m = PreferencesDisk(self.image, 0x81201)
         expected = 0x81201
-        for key, bit in SHORTCUTS + SHORTCUTS:
+        for key, bit in self.shortcuts * 2:
             with self.subTest(key=hex(key), before=hex(expected)):
                 m.write(VALUE, 0x283f)
                 self.assertEqual(m.call(0xcc164, SETTINGS, 0x70724944, key, VALUE), 1)
@@ -199,12 +283,13 @@ class HomeIndent(unittest.TestCase):
                 m.call(0xb5408, PREFS)
                 self.assertEqual(m.read(PREFS + 0xb34), expected)
                 self.assertEqual(m.read(PREFS + 0x400), 0x1234abcd)
-                for option, flag in SHORTCUTS:
+                for option, flag in self.shortcuts:
                     self.assertEqual(m.call(0x7032c, SETTINGS, option), int(bool(expected & flag)))
         m.write(PREFS + 0xb34, 0xffffffff)
         m.call(0xbeb08, SETTINGS)
         self.assertEqual(m.read(PREFS + 0xb34),
-                         0x81201 | (0x01000000 if self.with_alerts else 0))
+                         0x81201 | (0x01000000 if self.with_alerts else 0) |
+                         (SORT_MASK if queue_pin(self.image) else 0))
 
     def test_extended_getter_preserves_special_2784_and_unassigned_keys(self):
         old, new = preferences(load_image(BASELINE)), preferences(self.image)
@@ -214,6 +299,8 @@ class HomeIndent(unittest.TestCase):
         # whitelist must retain that condition and return its original value.
         for kind in (0x70724944, 0x55693332, 0x53747220, 0x11223344):
             for key in (0x2784, 0x25ff, 0x2601, 0x260a, 0x260d):
+                if key in dict(self.shortcuts):
+                    continue
                 with self.subTest(kind=hex(kind), key=hex(key)):
                     old.write(OUT, 0xa5a5a5a5)
                     new.write(OUT, 0xa5a5a5a5)
@@ -253,8 +340,8 @@ class HomeIndent(unittest.TestCase):
         old, new = directory(load_image(BASELINE)), directory(self.image)
         before = records(old['Menu'][1][0x278f])
         after = records(new['Menu'][1][0x278f])
-        self.assertEqual([row for row in after if word(row, 24) not in
-                          (0x2607, 0x2608, 0x2609, 0x25f4)], before)
+        added = {key for key, _ in self.shortcuts}
+        self.assertEqual([row for row in after if word(row, 24) not in added], before)
         # These vacant preference slots already have unrelated string keys.
         for key in (0x2607, 0x2608, 0x2609):
             self.assertEqual(new['Str '][1][key], old['Str '][1][key])

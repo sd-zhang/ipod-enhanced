@@ -9,7 +9,7 @@ verification remains in each target's existing release command.
 Bandit reports every severity. Medium/high and untriaged low findings block.
 B404/B603/B607 are reviewed local build/test/Git subprocess calls with argument
 lists and no shell; executable resolution uses the developer's trusted PATH.
-B311 is accepted only in the four named deterministic emulator fixture tests,
+B311 is accepted only in the named deterministic emulator fixture tests,
 where random values do not protect secrets. B101 native assertions are accepted
 only in test/verify modules, gapless/tests, and the explicitly named build and
 research helpers below. Those operate on developer-controlled native fixtures,
@@ -56,7 +56,13 @@ RANDOM_FIXTURES = {
     "navigation_qol/verify_hotpaths.py",
     "navigation_qol/verify_playlist_cache.py",
     "navigation_qol/verify_tuning.py",
+    # Seeds 0–399 replay slide timing, task cancellation and audio buffer levels.
+    "navigation_qol/verify_slide_priority.py",
+    "targets/ipod55g/test_slide_priority_native.py",
+    # Fixed seeds supply background pixels, bitmap data and RAM copy canaries.
+    "targets/ipod55g/test_bitmap_native.py",
     "targets/ipod55g/test_playlist_cache_native.py",
+    "targets/ipod55g/test_render_native.py",
 }
 SOURCE_DIRECTORIES = {
     "clock_pomodoro",

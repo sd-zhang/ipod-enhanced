@@ -268,16 +268,22 @@ class ActionMenus(unittest.TestCase):
                     return 0x6100
                 events.append((operation, m.read(m.read(APP + 0x104) + 8)))
                 return 1
-            m.hook(method(self.image, selector), browse)
+            retained = m.read(0x4b0) > 0x1453465c
+            m.hook(method(self.image, 0xea if retained else selector), browse)
             m.supply_services(((2, (0x6c,)), (26, (0xfe, 0x100, 0xfb))))
             self.assertEqual(m.run(command, m.event), 0xc0000002)
-            self.assertEqual(events, [(0xfffffffe, 2537 * 4 + 2), (0xfffffffd, 2537 * 4 + 2)])
+            if retained:
+                self.assertEqual(events, [(0xfffffff6 - (command - 2538), 2537 * 4 + 2),
+                                          (0xfffffff4, 2015 * 4 + 2),
+                                          (0xfffffff3, destination * 4 + 2)])
+            else:
+                self.assertEqual(events, [(0xfffffffe, 2537 * 4 + 2), (0xfffffffd, 2537 * 4 + 2)])
             node = m.read(APP + 0x104)
             chain = []
             while node:
                 chain.append(m.read(node + 8) >> 2)
                 node = m.read(node + 4)
-            self.assertEqual(chain, [destination, 2537, 2015, 1882])
+            self.assertEqual(chain, [destination, 2015, 1882] if retained else [destination, 2537, 2015, 1882])
             self.assertTrue(all(status == 1 for status in m.callback_status))
 
     def test_browse_menu_returns_one_level_with_native_key_snapshots(self):
@@ -292,6 +298,11 @@ class ActionMenus(unittest.TestCase):
                 for _ in range(3):
                     self.assertEqual(m.run(command, m.event), 0xc0000002)
                     self.assertEqual(m.run(m.binding(3, 0x6e) >> 2, m.event), 0xc0000002)
+                    if m.read(0x4b0)>0x1453465c:
+                        self.assertEqual(m.read(m.read(APP + 0x104) + 8) >> 2, 2015)
+                        self.assertEqual(m.binding(3, 0x6f) >> 2, 2029)
+                        m.run(2536, m.event)
+                        m.run(1888, m.event)
                     self.assertEqual(m.read(m.read(APP + 0x104) + 8) >> 2, 2537)
                     self.assertEqual(m.binding(3, 0x6f) >> 2, 1896)
                 m.run(m.binding(3, 0x6e) >> 2, m.event)
@@ -311,7 +322,7 @@ class ActionMenus(unittest.TestCase):
         m.run(2539, m.event)
         m.run(2093, m.event)  # native Album selection opens Songs
         self.assertEqual(m.read(m.read(APP + 0x104) + 8) >> 2, 2075)
-        for parent in (2092, 2537, 2015):
+        for parent in ((2092, 2015) if m.read(0x4b0)>0x1453465c else (2092, 2537, 2015)):
             m.run(m.binding(3, 0x6e) >> 2, m.event)
             self.assertEqual(m.read(m.read(APP + 0x104) + 8) >> 2, parent)
         m.run(2536, m.event)

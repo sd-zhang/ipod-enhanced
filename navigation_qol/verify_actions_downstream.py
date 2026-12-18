@@ -114,7 +114,7 @@ def check_playback(image):
                 assert machine.reg(1) == new_queue
                 queue.append(machine.reg(0))
                 machine.cpu.mem_write(header + 0x2e, struct.pack('<H', len(queue)))
-                return 0
+                return queue[-1]
 
             machine.hook(0x9d92c, create_queue)
             machine.hook(0x47ea4, append_track)

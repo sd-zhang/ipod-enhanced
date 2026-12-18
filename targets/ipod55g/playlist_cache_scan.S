@@ -19,21 +19,30 @@
 
 .macro scan_array
     add r1, r1, #4                      /* this array's unused index 0 */
-    .rept 8
-    ldmia r1!, {r3, r4, r5, r6, r12, lr}
+    /* r44 reads the same slots in four consecutive groups of twelve. */
+    .rept 4
+    ldmia r1!, {r0, r3-r12, lr}
+    orr r2, r2, r0
     orr r2, r2, r3
     orr r2, r2, r4
     orr r2, r2, r5
     orr r2, r2, r6
+    orr r2, r2, r7
+    orr r2, r2, r8
+    orr r2, r2, r9
+    orr r2, r2, r10
+    orr r2, r2, r11
     orr r2, r2, r12
     orr r2, r2, lr
     .endr
 .endm
 
 .global ipod55g_playlist_scan
+.global ipod55g_wide_scan
 .type ipod55g_playlist_scan, %function
+ipod55g_wide_scan:
 ipod55g_playlist_scan:
-    push {r4, r5, r6, lr}
+    push {r0, r4-r11, lr}
     add r1, r0, #0x174
     mov r2, #0
     scan_array                          /* +0x174 */
@@ -47,8 +56,8 @@ ipod55g_playlist_scan:
     orr r2, r2, r6
     scan_array                          /* +0x494 */
     cmp r2, #0
-    pop {r4, r5, r6, lr}
-    bne ipod55g_playlist_invalidate     /* r0 still holds the queue */
+    pop {r0, r4-r11, lr}
+    bne ipod55g_playlist_invalidate     /* original queue restored */
     mov r0, #0
     bx lr
 .size ipod55g_playlist_scan, . - ipod55g_playlist_scan

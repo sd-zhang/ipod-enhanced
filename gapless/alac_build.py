@@ -57,18 +57,18 @@ def check_abi(raw):
             raise ValueError('shared boolean has no three-byte padding')
 
 
-def compile_code(directory, base):
+def compile_overlay(directory, base, *, sources, entries, entrypoint, defines=()):
     spec = importlib.util.find_spec('ziglang')
     if not spec or not spec.submodule_search_locations:
         raise ValueError('ziglang is required in the repository virtualenv')
     zig = Path(next(iter(spec.submodule_search_locations))) / 'zig'
     objects = []
-    for source in ('trim.c', 'alac_hooks.S'):
+    for source in sources:
         output = directory / (source + '.o')
         subprocess.run(['clang', '--target=armv4t-none-eabi', '-mcpu=arm7tdmi', '-marm',
                         '-Os', '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
                         '-fno-asynchronous-unwind-tables', '-ffunction-sections', '-fdata-sections',
-                        '-Wall', '-Wextra', '-Werror', '-DGAPLESS_ALAC_OVERLAY',
+                        '-Wall', '-Wextra', '-Werror', '-DGAPLESS_ALAC_OVERLAY', *defines,
                         '-c', str(REPO / 'gapless' / source), '-o', str(output)], check=True)
         objects.append(str(output))
     bindings = {key: value[0] for key, value in STATE.items()}
@@ -80,9 +80,9 @@ def compile_code(directory, base):
                       '/DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment*) } }\n' +
                       '\n'.join(f'{key} = {value};' for key, value in bindings.items()) +
                       '\nASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, "no added state")\n')
-    keep = [part for key in ENTRIES for part in ('-u', key)]
+    keep = [part for key in entries for part in ('-u', key)]
     subprocess.run([str(zig), 'ld.lld', '-m', 'armelf', '--gc-sections', '-T', str(script),
-                    '-e', 'gapless_alac_decoded_hook', *keep, '-o', str(output), *objects], check=True)
+                    '-e', entrypoint, *keep, '-o', str(output), *objects], check=True)
     raw = output.read_bytes()
     elf = ELFFile(io.BytesIO(raw))
     section = elf.get_section_by_name('.text')
@@ -91,6 +91,11 @@ def compile_code(directory, base):
     symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()
                if s['st_info']['type'] == 'STT_FUNC' and s['st_shndx'] != 'SHN_UNDEF'}
     return section.data(), raw, symbols
+
+
+def compile_code(directory, base):
+    return compile_overlay(directory, base, sources=('trim.c', 'alac_hooks.S'),
+                           entries=ENTRIES, entrypoint='gapless_alac_decoded_hook')
 
 
 def branch(at, target, link=False):

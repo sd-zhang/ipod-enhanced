@@ -44,6 +44,99 @@ static int album_filter(void *query)
     return query && HALF(query, 0x628) && HALF(query, 0x628) <= 255;
 }
 
+/* One comparison per run of identical names. A different storage ID
+ * requires a fresh read. Keep only a short copy, never a borrowed pointer.
+ * Longer strings can still hit by ID. No state survives the locked scan. */
+struct last_name {
+    u32 id, length, equal;
+    u16 text[48];
+};
+
+static int matches_name(struct last_name *last, u8 *track, u32 field, u16 *filter)
+{
+    u32 id = WORD(track, field);
+    if (id && last->id == id)
+        return last->equal;
+    u16 *name = 0;
+    u32 length = 0;
+    u32 getter = field == 0x34 ? 0x9f8b8 : 0x9f904;
+    int error = NATIVE(getter, int (*)(u8 *, u16 **, u32 *))(track, &name, &length);
+    last->id = error ? 0 : id;
+    if (length && last->length == length) {
+        u32 i = 0;
+        while (i < length && last->text[i] == name[i])
+            ++i;
+        if (i == length)
+            return last->equal;
+    }
+    last->length = length <= sizeof(last->text) / sizeof(*name) ? length : 0;
+    for (u32 i = 0; i < last->length; ++i)
+        last->text[i] = name[i];
+    last->equal = !NATIVE(0x91c7c, int (*)(u32, u16 *, u32, u16 *, u32))
+        (0, name, length, filter + 1, filter[0]);
+    return last->equal;
+}
+
+extern int album_entry_tail(u8 *, u8 *, u8 *);
+
+int album_scan(u8 *query, u8 *playlist, void **out, u32 count)
+{
+    /* The native accessor at 9c838 resolves selector 6 to +314. Never
+     * build an index here or assume equal collation keys are contiguous. */
+    if (!album_filter(query) || HALF(query, 0x28) || HALF(query, 0x428) ||
+        HALF(query, 0x228) > 255 || WORD(playlist, 4) != 0x706c7374 ||
+        !POINTER(playlist, 0x314) || !POINTER(playlist, 0x28) ||
+        HALF(POINTER(playlist, 0x28), 0x32) != count)
+        return -1;
+    u8 *db = POINTER(query, 0xcf8);
+    if (query[0] != 1 || !db)
+        return -1;
+    struct last_name artist, album;
+    artist.id = artist.length = album.id = album.length = 0;
+    u8 **order = (u8 **)((u8 *)POINTER(playlist, 0x314) + 0x10);
+    u32 used = 0;
+    /* 9c9fc reads the count of distinct album rows from +c6c. A library
+     * dominated by singles rarely reuses text. Retain the cheaper vector
+     * walk but leave all matching to the native predicate in that case. */
+    if (POINTER(query, 0xc60) && WORD(query, 0xc6c) > count / 2) {
+        for (u32 i = 0; i < count; ++i) {
+            u8 *entry = order[i];
+            if (entry && NATIVE(0x1142a8, int (*)(u8 *, u8 *, u8 *))(query, entry, playlist))
+                out[used++] = entry;
+        }
+        return used;
+    }
+    for (u32 i = 0; i < count; ++i) {
+        u8 *entry = order[i];
+        if (!entry)
+            continue;
+        if (entry[0x1c]) {
+            if (entry[0x1c] == 1)
+                out[used++] = entry;
+            continue;
+        }
+        u8 *track = POINTER(entry, 0x20);
+        if (!track || POINTER(track, 0) != db || POINTER(entry, 0) != playlist ||
+            (entry[0x1d] & 1)) {
+            if (NATIVE(0x1142a8, int (*)(u8 *, u8 *, u32))(query, entry, 0))
+                out[used++] = entry;
+            continue;
+        }
+        /* Mirror 1142d8..1142e4. a37a8 clears this native cache on the
+         * next filter change. Only the text result is shared across tracks. */
+        playlist[0x168] = 1;
+        entry[0x1c] = 1;
+        if ((HALF(query, 0x228) &&
+             !matches_name(&artist, track, 0x2c, (u16 *)(query + 0x228))) ||
+            !matches_name(&album, track, 0x34, (u16 *)(query + 0x628))) {
+            entry[0x1c] = 2;
+        } else if (album_entry_tail(query, entry, playlist)) {
+            out[used++] = entry;
+        }
+    }
+    return used;
+}
+
 static u32 disc_number(void *track)
 {
     return track ? HALF(track, TRACK_DISC_NUMBER) : 0;
@@ -169,6 +262,12 @@ static u32 visual_row(const struct disc_groups *groups, u32 row)
             high = mid;
     }
     return row + low;
+}
+
+u32 discs_song_row(void *ui, u32 song)
+{
+    const struct disc_groups *groups = ui_groups(ui);
+    return groups ? visual_row(groups, song) : song;
 }
 
 u32 discs_visible_count(void *ui)

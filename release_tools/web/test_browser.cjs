@@ -39,8 +39,8 @@ let browser;
 
   const file = page.getByLabel('IPSW', { exact: true });
   const patchFile = page.getByLabel('Patch', { exact: true });
-  const patch4g = path.join(root, 'build/release-prep-02/patches-01/iPod_4.3.1.1-r51.ipepatch');
-  const patch55g = path.join(root, 'build/release-prep-02/patches-01/iPod_25.1.3-r25.ipepatch');
+  const patch4g = path.join(root, 'build/release-prep-04/patches-01/iPod_4.3.1.1-r68.ipepatch');
+  const patch55g = path.join(root, 'build/release-prep-04/patches-01/iPod_25.1.3-r51.ipepatch');
   const patch = page.getByRole('button', { name: 'Apply', exact: true });
   const result = page.locator('#result');
   const status = page.locator('#status');
@@ -76,11 +76,11 @@ let browser;
   checks.push('cancellation leaves no stale download');
 
   for (const [name, filename, patchPath, expected] of [
-    ['4G r51', 'iPod_4.3.1.1.ipsw', patch4g, '076d2dbddaaa930bc2c0b13f654a5322e251626efbb3710b3e6e9c1101a04d26'],
-    ['4G Rev A r51', 'build/reva-4g-patch-01/iPod_10.3.1.1.ipsw',
-      path.join(root, 'build/release-prep-02/patches-01/iPod_10.3.1.1-r51.ipepatch'),
-      'f095855f41f207a9fadeafa4c7b289c7c56e656e704589d6f8a4291477aace57'],
-    ['5.5G r25', 'iPod_25.1.3.ipsw', patch55g, '5b63710d728d5bd34648e66f5ed859a0b60f4ad38b1c93d809187b15ea87f41f'],
+    ['4G r68', 'iPod_4.3.1.1.ipsw', patch4g, '9af7fcba994e35c74e365484c8a887d951c126936d9156b41d1d7d863d47eabd'],
+    ['4G Rev A r68', 'build/reva-4g-patch-01/iPod_10.3.1.1.ipsw',
+      path.join(root, 'build/release-prep-04/patches-01/iPod_10.3.1.1-r68.ipepatch'),
+      '743cff68cd8998f3ac8d30682df5ba707c21d4be1aefcd306c81c1b683ae25ab'],
+    ['5.5G r51', 'iPod_25.1.3.ipsw', patch55g, '6a017206f2b45e907320ffb945fb2e6363f147ff4223a99c937541def9273126'],
   ]) {
     await patchFile.setInputFiles(patchPath);
     assert.equal(await result.isVisible(), false);

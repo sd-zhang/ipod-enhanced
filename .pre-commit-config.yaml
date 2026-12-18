@@ -1,5 +1,5 @@
 minimum_pre_commit_version: '4.5.1'
-default_install_hook_types: [pre-commit]
+default_install_hook_types: [pre-commit, commit-msg]
 
 # All hooks use this repository's pinned requirements-dev.txt environment.
 # These are checks only: hooks never rewrite source, vendor files or artifacts.
@@ -7,6 +7,12 @@ default_install_hook_types: [pre-commit]
 repos:
   - repo: local
     hooks:
+      - id: commit-attribution
+        name: check commit attribution
+        entry: .venv/bin/python -B release_tools/check_attribution.py
+        language: system
+        always_run: true
+        stages: [commit-msg]
       - id: repository-hygiene
         name: public inventory, credentials, hygiene and branch protection
         entry: .venv/bin/python release_tools/check_repository.py --protect-branch

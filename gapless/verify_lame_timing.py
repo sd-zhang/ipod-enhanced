@@ -45,6 +45,12 @@ def check(file, encoder, profile_probe=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     cpu.mem_map(0, 0x400000)
     cpu.mem_write(text["sh_addr"], text.data())
+    # From r52 the pinned playback entry branches to the new tag reader.
+    overlay = Path(file.name).with_name("r52_audio.elf")
+    if overlay.exists():
+        with overlay.open("rb") as binary:
+            extension = ELFFile(binary).get_section_by_name(".text")
+            cpu.mem_write(extension["sh_addr"], extension.data())
     cpu.mem_map(MEMORY, END - MEMORY)
     empty = (0,) * 4
     selected = symbols["gapless_engine_timing"]

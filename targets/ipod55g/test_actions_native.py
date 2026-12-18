@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 import actions
 from image import load_stock,resources,word,script_functions
 from layout import link,install_elf,extend_resources,finish
@@ -58,8 +58,11 @@ class ActionsNative(unittest.TestCase):
         cls.stock=load_stock(Path('iPod_25.1.3.ipsw')).osos
         Path('build').mkdir(exist_ok=True)
         cls.directory=Path(tempfile.mkdtemp(prefix='ipod55g-actions-native-',dir='build'))
-        elf=link([Path('targets/ipod55g/actions.c')],cls.directory,'actions_album')
+        import disc_patch
+        sources=('actions.c','disc_separators.c','disc_hooks.S','disc_render.c')
+        elf=link([Path(__file__).parent/name for name in sources],cls.directory,'actions_album')
         working,cls.symbols=install_elf(cls.stock,elf)
+        disc_patch.apply(working,cls.symbols)
         cls.updates,cls.scripts=actions.changes(cls.stock)
         actions.patch(working,cls.symbols)
         updates={tag:dict(rows)for tag,rows in cls.updates.items()}
@@ -74,6 +77,7 @@ class ActionsNative(unittest.TestCase):
         return m.call(self.symbols['actions_album' if album else 'actions_artist'],UI,operation)
     def vm(self,removing=False):
         m=self.machine(removing,True)
+        m.hook(0x1d3050,lambda:{0x5e00:RENDERER,0x6380:UI}.get(m.reg(0),0))
         for typ,raw,atom,vt in ((2,APP,0x1392,0x66fe10),(3,RENDERER,0x1393,0x66fa6c),(33,UI,0x13a4,0x670fbc)):
             m.write(raw,vt);m.bind(atom,typ,raw)
         for atom in range(0x1394,0x1398):m.write(m.globals+4*(atom-5010),FALSE)
@@ -82,8 +86,253 @@ class ActionsNative(unittest.TestCase):
         ptr,virtual=m.member(typ,selector)
         vt={2:0x66fe10,3:0x66fa6c,33:0x670fbc}[typ]
         m.hook(m.read(vt+ptr) if virtual else ptr,fn)
+    def test_hold_menu_toggles_backlight_only_at_home_after_stock_guards(self):
+        m=self.vm()
+        history=self.history(m)
+        m.bind(0x13de,53,0x1001e000)
+        m.write(0x1001e000,0x1001e100)
+        ptr,virtual=m.member(53,0x25c)
+        if virtual:m.write(0x1001e100+ptr,0x1001e800)
+        m.hook(0x1001e800 if virtual else ptr,lambda:0)
+        ptr,virtual=m.member(32,0xee)
+        if virtual:m.write(0x1001d100+ptr,0x1001d800)
+        toggles=[]
+        m.hook(0x1001d800 if virtual else ptr,lambda:toggles.append(m.reg(0)) or 0)
+        m.call(0x1d27e8,APP,4002*4+2)
+        self.selector_hook(m,33,0x170,lambda:1)
+        m.run(3970,0)
+        self.assertEqual(toggles,[])
+        self.selector_hook(m,33,0x170,lambda:0)
+        m.run(3970,0)
+        self.assertEqual(toggles,[0x1001d000])
+        self.assertEqual(self.history_chain(m,history),[4002])
+        m.call(0x1d27e8,APP,4244*4+2)
+        m.run(3970,0)
+        self.assertEqual(toggles,[0x1001d000])
+        self.assertEqual(self.history_chain(m,history),[4002])
+
+    def test_playing_next_script_push_reveal_jump_and_back(self):
+        m=self.vm()
+        history=self.history(m)
+        for atom in (4002,4244,actions.SCREEN):m.call(0x1d27e8,APP,atom*4+2)
+        m.write(0x1081d9cc,PLAYING)
+        m.hooks.pop(0x140384)  # Execute the screen's native activation.
+        m.write(PLAYING+0x14,1)
+        selected=[]
+        self.selector_hook(m,3,0xbc,lambda:selected.append(m.reg(1)) or 0)
+        self.assertEqual(m.run(5101,0),TRUE)
+        self.assertEqual(selected,[1])
+        self.assertEqual(self.history_chain(m,history),[5102,actions.SCREEN,4244,4002])
+        self.assertIn((0x7c,3,0x6f,5103*4+2),m.navigation)
+        self.assertEqual(m.run(3973,0),TRUE)
+        self.assertEqual(self.history_chain(m,history),[actions.SCREEN,4244,4002])
+        m.write(PLAYING+4,0)
+        m.run(5101,0)
+        self.assertEqual(self.history_chain(m,history),[actions.SCREEN,4244,4002])
+
+    def test_home_queue_uses_stock_music_when_empty(self):
+        for active in (True,False):
+            m=self.vm()
+            history=self.history(m)
+            m.call(0x1d27e8,APP,4002*4+2)
+            m.write(0x1081d9cc,PLAYING)
+            if not active:m.write(PLAYING+4,0)
+            self.assertEqual(m.run(5104,0),TRUE)
+            self.assertEqual(self.history_chain(m,history),[5102 if active else 4158,4002])
+
+    def test_recent_retained_list_rebinds_and_selects_the_sixtieth_album(self):
+        from test_disc_native import DiscSeparatorsNative, MODEL_GET, STR, OUT
+        factory = DiscSeparatorsNative()
+        rows = [(f'Album {i:02}', 1, 1) for i in range(63)]
+        m, entries = factory.library(rows, album='', image=self.image)
+        m.hook(0xb79e0, lambda: 0)
+        for i, entry in enumerate(entries):
+            m.write(m.read(entry+0x20)+0x54, 0xe0000000+i)
+        root, listing = factory.view(m, actions.RECENT)
+        self.assertEqual(m.read(listing+0xb8), 0)
+        self.attach_empty_view(m, root)
+        self.assertEqual(self.run_action(m, -14), 60)
+        m.call(0x17de1c, root, 1)
+        m.call(0x19d024, RENDERER, 0, root, 0)
+        self.run_action(m, -16)
+        self.assertEqual(m.read(listing+0xb8), 60)
+        self.assertEqual(m.read(listing+0x60)-m.read(listing+0x58), 60*24)
+        self.assertEqual(self.run_action(m, -15), 63)  # Center before any wheel motion
+        model = m.read(listing+0xa4)
+        for row in (0, 59):
+            factory.select(m, listing, row)
+            self.run_action(m, -16)
+            self.assertEqual(self.run_action(m, -15), 63-row)
+            m.write(model+0x14, row)
+            self.assertEqual(m.call(m.read(MODEL_GET), model, STR, actions.RECENT_TITLE, OUT), 1)
+            self.assertEqual(bytes(m.cpu.mem_read(m.read(OUT), 9)), f'Album {62-row:02}\0'.encode())
+
+    def attach_empty_view(self, m, root):
+        scroll,viewport=m.children(root)
+        m.write(scroll+0x84,viewport)
+        m.write(RENDERER+0x18,root)
+        parent=0x1007a000
+        m.write(parent,m.read(root))
+        m.write(parent+0x20,0x800)
+        m.write(root+0x10,parent)
+        m.write(root+0x20,m.read(root+0x20)|0x1800)
+        for cb in (0x25aa40,0x2193e0,0x11e16c,0x141cf0,0x13ce54,0x1d2a7c,0x1c2428,0x21ac04,0x21ab98):
+            m.hook(cb,lambda:0)
+        m.hook(0x21f37c,lambda:0) # no asynchronous redraw assistance
+
+    def test_queue_has_plain_title_and_rebinds_an_initially_empty_list(self):
+        from test_disc_native import DiscSeparatorsNative, OUT, STR
+        factory=DiscSeparatorsNative()
+        m,entries=factory.library([('Alpha',1,1)]*4,image=self.image)
+        m.write(0x1081d9cc,PLAYING)
+        m.write(PLAYING+0x14,1)
+        root,listing=factory.view(m,0x7110)
+        self.assertEqual(m.read(listing+0xb8),0)
+        # The screen already exists before the first queue snapshot. Supply
+        # its viewport, scrollbar attachment and display/kernel boundaries.
+        self.attach_empty_view(m, root)
+        self.assertEqual(self.run_action(m,-9),1)
+        m.call(0x17de1c,root,1)
+        m.call(0x19d024,RENDERER,0,root,0)
+        self.assertEqual(self.run_action(m,-10),1)
+        self.assertEqual(m.read(RENDERER+0x28),listing)
+        self.assertEqual(m.read(listing+0xb8),4)
+        self.assertEqual(m.read(listing+0x60)-m.read(listing+0x58),4*24)
+        m.call(0x19d4bc,RENDERER,1)
+        self.assertEqual(factory.selected(m,listing),1)
+        # Execute the stock list paint loop and both native text getters.
+        # Capture the model position at each text draw. Replay the real
+        # getter for that position without running the LCD rasterizer.
+        labels=[]
+        def draw_text():
+            labels.append((m.reg(0),m.read(m.read(listing+0xa4)+0x14)))
+        m.hook(0x2448b4,draw_text)
+        m.write(OUT,0,0,48,320)
+        rows=[]
+        def capture(cpu,pc,size,context):
+            if pc==self.symbols['actions_row'] and m.reg(1)==STR:rows.append(m.reg(3))
+        m.cpu.hook_add(UC_HOOK_CODE,capture)
+        m.call(0x23b024,listing,0,OUT)
+        self.assertEqual(len(labels),2)
+        self.assertEqual([m.read(w+0x1c) for w,_ in labels],[0x7113]*2)
+        self.assertEqual([row for _,row in labels],[0,1])
+        for widget,row in labels:
+            m.write(m.read(listing+0xa4)+0x14,row)
+            m.call(0x2447b8,widget)
+            text=bytes(m.cpu.mem_read(m.read(widget+0xc4),8))
+            self.assertEqual(text,f'Track {row+1}\0'.encode())
+        self.assertEqual(rows[-2:],[0,1])
+        self.assertIn(actions.call(4020,actions.integer(0x80),actions.integer(0x7110)),
+                      script_functions(self.image)[5101])
+        self.assertNotIn('summary_position',self.symbols)
+
+    def test_live_queue_widget_uses_play_order_and_checked_jump(self):
+        from test_disc_native import DiscSeparatorsNative, MODEL_GET, STR, OUT
+        factory=DiscSeparatorsNative()
+        for flags in (0,1,0x200,0x201):
+            with self.subTest(flags=flags):
+                m,entries=factory.library([('Alpha',1,1),('Beta',1,1),('Gamma',1,1)],image=self.image)
+                m.write(0x1081d9cc,PLAYING)
+                m.write(QUEUE+0x304,SHUFFLE)
+                m.write(SHUFFLE+0x10,entries[1],entries[2],entries[0])
+                m.write(PLAYING+0x14,1)
+                m.write(QUEUE+0xec,flags)
+                self.assertEqual(self.run_action(m,-9),1)
+                _,listing=factory.view(m,0x7110)
+                self.assertEqual(m.read(listing+0xb8),3)
+                notices=[]
+                m.hook(0x21f37c,lambda:notices.append((m.reg(1),m.reg(2))) or 7)
+                self.assertEqual(m.call(m.read(0x670fa8),UI,0x564d6178,0x63c6),7)
+                self.assertEqual(notices,[(0x564d6178,0x63c6),(0x564d6178,0x7112)])
+                notices.clear()
+                m.write(RENDERER+0x28,0)
+                self.assertEqual(m.call(m.read(0x670fa8),UI,0x564d6178,0x63c6),7)
+                self.assertEqual(notices,[(0x564d6178,0x63c6)])
+                m.write(RENDERER+0x28,listing)
+                model=m.read(listing+0xa4)
+                order=[1,2,0] if flags&1 else [0,1,2]
+                if flags&0x200:order.reverse()
+                for row,track in enumerate(order):
+                    m.write(model+0x14,row)
+                    self.assertEqual(m.call(m.read(MODEL_GET),model,STR,0x7113,OUT),1)
+                    label=bytes(m.cpu.mem_read(m.read(OUT),16)).split(b'\0')[0].decode()
+                    self.assertEqual(label,f'Track {track+1}')
+                    m.write(UI+0x10,0x10093000)
+                    m.hook(0x21f254,lambda:0x10094000 if (m.reg(0),m.reg(1),m.reg(2))==
+                           (0x10093000,0x424d6170,0x63e0) else 0)
+                    self.assertEqual(m.call(m.read(MODEL_GET),model,0x424d6170,0x7116,OUT),1)
+                    self.assertEqual(m.read(OUT),0x10094000 if row==1 else 0)
+                factory.select(m,listing,2)
+                jumps=[]
+                m.hook(0x1ed8f4,lambda:0)
+                m.hook(0x1d2ee8,lambda:0)
+                # Execute the native existing-queue jump through 235a54 and
+                # 9c838. Supply the audio commit and playback task boundaries.
+                m.write(PLAYING,0x1001e000)
+                m.write(0x1001e008,0x1001e100)
+                m.hook(0x1001e100,lambda:1)
+                m.hook(0x195fa0,lambda:1)
+                m.hook(0xac6f4,lambda:jumps.append((m.reg(0),m.reg(1))) or 0)
+                m.hook(0x1ea6f8,lambda:0)
+                m.write(PREFS+4,0x10019000)
+                m.write(entries[order[2]]+0x10,88)
+                self.assertEqual(self.run_action(m,-11),0)
+                self.assertEqual(jumps,[])
+                m.write(entries[order[2]]+0x10,100+order[2])
+                self.assertEqual(self.run_action(m,-11),1)
+                self.assertEqual(jumps,[(0x10019000,entries[order[2]])])
+                m.write(QUEUE+0xec,flags^1)
+                self.assertEqual(self.run_action(m,-11),0)
+                self.assertEqual(jumps,[(0x10019000,entries[order[2]])])
+
+    def test_multidisc_shortcut_focus_is_a_visible_track(self):
+        from test_disc_native import DiscSeparatorsNative
+        factory=DiscSeparatorsNative()
+        m,entries=factory.library([('Alpha',i//4+1,3) for i in range(12)],image=self.image)
+        factory.build_index(m)
+        m.write(UI+0x28,0x676608,m.read(entries[11]+0x20),QUERY,1)
+        m.hook(0x255c60,lambda:1)
+        self.assertEqual(self.run_action(m,-8),14)
+        _,listing=factory.view(m)
+        for callback in (0x13ce54,0x1d2a7c,0x1c2428):m.hook(callback,lambda:0)
+        m.call(0x19de04,RENDERER,listing)
+        m.call(0x19d4bc,RENDERER,14)
+        self.assertEqual(factory.selected(m,listing),14)
+        self.assertEqual(factory.logical(m),11)
+        self.assertEqual(m.read(listing+0x58),(-13*24)&0xffffffff)
+        m.write(UI+0x2c,TRACK)
+        self.assertEqual(self.run_action(m,-8),0)
+
+    def test_playing_next_duplicate_tracks_use_one_speaker_and_stale_rows_cannot_jump(self):
+        from test_disc_native import DiscSeparatorsNative, MODEL_GET, STR, BMAP, OUT
+        factory=DiscSeparatorsNative()
+        m,entries=factory.library([('Alpha',1,1)]*2,image=self.image)
+        m.write(entries[1]+0x20,m.read(entries[0]+0x20))
+        m.write(0x1081d9cc,PLAYING)
+        self.assertEqual(self.run_action(m,-9),1)
+        _,listing=factory.view(m,0x7110)
+        model=m.read(listing+0xa4)
+        m.write(UI+0x10,0x10093000)
+        m.hook(0x21f254,lambda:0x10094000)
+        for current in (0,1):
+            m.write(PLAYING+0x14,current)
+            for row in (0,1):
+                m.write(model+0x14,row)
+                m.call(m.read(MODEL_GET),model,STR,0x7113,OUT)
+                self.assertEqual(bytes(m.cpu.mem_read(m.read(OUT),8)),b'Track 1\0')
+                m.call(m.read(MODEL_GET),model,BMAP,0x7116,OUT)
+                self.assertEqual(m.read(OUT),0x10094000 if row==current else 0)
+        m.write(PREFS+4,0x10019000)
+        factory.select(m,listing,0)
+        m.hook(0x1ede14,lambda:self.fail('jumped to a replaced row'))
+        m.write(ORDER+0x10,entries[1],entries[0])
+        self.assertEqual(self.run_action(m,-11),0)
+        m.write(QUEUE+0x300,0)
+        self.assertEqual(self.run_action(m,-11),0)
+        self.assertEqual(self.run_action(m,-9),0)
+
     def test_resource_tree_links_all_contexts(self):
-        for view,child,menu,count in ((0x7100,0x7101,0x7102,6),(0x7107,0x7108,0x7109,6),(0x710a,0x710b,0x710c,5)):
+        for view,child,menu,count in ((0x7100,0x7101,0x7102,7),(0x7107,0x7108,0x7109,7),(0x710a,0x710b,0x710c,5)):
             parent=actions.records(self.updates['View'][view]);listing=actions.records(self.updates['View'][child])
             self.assertEqual((word(parent[0],0x64),word(parent[1],0xc),word(parent[1],0x14)),(child,)*3)
             self.assertEqual(word(listing[0],0xc),menu)
@@ -159,12 +408,14 @@ class ActionsNative(unittest.TestCase):
         m=self.machine();m.cpu.mem_write(ENTRY+0x1d,b'\x01');self.assertEqual(self.run_action(m,-5),0x710a)
     def test_otg_capacity_and_allocation_failure_no_dirty(self):
         m=self.machine();m.cpu.mem_write(OTG_HEADER+0x32,struct.pack('<H',1000))
+        self.assertEqual(self.run_action(m,-5),actions.VIEW)
         self.assertEqual(self.run_action(m,-6),0)
         m.cpu.mem_write(OTG_HEADER+0x32,struct.pack('<H',999));m.hook(0xd1df0,lambda:0)
         self.assertEqual(self.run_action(m,-6),0)
         self.assertEqual(m.cpu.mem_read(PREFS+0xb76,1),b'\0');self.assertEqual(m.events,[])
     def test_native_add_clones_exact_shuffled_duplicate(self):
         m=self.machine();new=0x10016100;m.cpu.mem_write(QUEUE+0xec,b'\x01')
+        self.assertEqual(self.run_action(m,-5),actions.VIEW)
         def allocate_entry():
             self.assertEqual(m.reg(0),OTG);m.write(new,OTG);m.write(new+0x10,77);return new
         m.hook(0xd1df0,allocate_entry)
@@ -177,6 +428,7 @@ class ActionsNative(unittest.TestCase):
         self.assertEqual(m.cpu.mem_read(PREFS+0xb76,1),b'\x01')
     def test_native_remove_notifies_before_free_and_unlinks_track(self):
         m=self.machine(True)
+        self.assertEqual(self.run_action(m,-5),actions.REMOVE_VIEW)
         m.hook(0xb2bc4,lambda:m.events.append(('notify',m.reg(1),m.reg(2),m.read(TRACK+0x24))))
         m.hook(0x96030,lambda:m.events.append(('free',m.reg(1),m.read(TRACK+0x24))))
         m.hook(0xad504,lambda:m.events.append(('reindex',m.reg(0))))
@@ -184,14 +436,155 @@ class ActionsNative(unittest.TestCase):
         self.assertEqual(m.events,[('notify',0x64706c69,ENTRY,ENTRY),('free',ENTRY,SECOND),('reindex',OTG),('refresh-remove',)])
         self.assertEqual(m.read(TRACK+0x24),SECOND)
         self.assertEqual(m.cpu.mem_read(PREFS+0xb76,1),b'\x01')
-    def test_native_remove_uses_current_index_when_track_changes(self):
+    def test_native_remove_uses_current_index_at_open(self):
         m=self.machine(True);m.write(PLAYING+0x14,1);seen=[]
+        self.assertEqual(self.run_action(m,-5),actions.REMOVE_VIEW)
         m.hook(0x95958,lambda:seen.append(m.reg(0)) or 0)
         m.hook(0xad504,lambda:0)
         self.assertEqual(self.run_action(m,-7),1);self.assertEqual(seen,[SECOND])
+    def test_incomplete_queue_is_rejected_before_index_lookup(self):
+        for field in ('source_header','destination_header','database','queue_tag','otg_tag'):
+            with self.subTest(field=field):
+                m=self.machine()
+                if field=='database':
+                    m.write(QUEUE+0xc,0);m.write(OTG+0xc,0)
+                else:
+                    m.write({'source_header':QUEUE+0x28,'destination_header':OTG+0x28,
+                             'queue_tag':QUEUE+4,'otg_tag':OTG+4}[field],0)
+                reads=[]
+                m.cpu.hook_add(UC_HOOK_MEM_READ,lambda c,k,a,s,v,x:reads.append(a),begin=0x32,end=0x33)
+                self.assertEqual(self.run_action(m,-5),actions.EMPTY_VIEW)
+                self.assertEqual(reads,[])
+    def test_stale_edits_skip_building_an_unrelated_index(self):
+        for removing in (False,True):
+            for change in ('queue','prefs','owner','full'):
+                if removing and change=='full': continue
+                with self.subTest(removing=removing,change=change):
+                    m=self.machine(removing)
+                    self.assertEqual(self.run_action(m,-5),actions.REMOVE_VIEW if removing else actions.VIEW)
+                    if change=='queue': m.write(PLAYING+4,QUEUE if removing else OTG)
+                    elif change=='prefs': m.write(QUERY+0xca0,0)
+                    elif change=='owner':
+                        for obj in (QUEUE,OTG): m.write(obj+0xc,0x10019000)
+                    else: m.cpu.mem_write(OTG_HEADER+0x32,struct.pack('<H',1000))
+                    m.write(OTG+0x300,0);m.write(QUEUE+0x300,0)
+                    m.hook(0x1120bc,lambda:self.fail('rebuilt an index for a rejected edit'))
+                    self.assertEqual(self.run_action(m,-7 if removing else -6),0)
+                    self.assertEqual(m.events,[])
+    def test_index_build_must_leave_the_playing_context_intact(self):
+        for removing in (False,True):
+            for change in ('none','advance','order','reverse','queue','prefs','database','destination',
+                           'header','count','manager','query','base'):
+                with self.subTest(removing=removing,change=change):
+                    m=self.machine(removing)
+                    live=OTG if removing else QUEUE
+                    self.assertEqual(self.run_action(m,-5),actions.REMOVE_VIEW if removing else actions.VIEW)
+                    m.write(live+0x300,0)
+                    builds=[];edits=[]
+                    def rebuild():
+                        builds.append(m.reg(0))
+                        m.write(live+0x300,ORDER)
+                        if change=='advance': m.write(PLAYING+0x14,1)
+                        elif change=='order': m.cpu.mem_write(live+0xec,b'\1')
+                        elif change=='reverse': m.cpu.mem_write(live+0xed,b'\2')
+                        elif change=='queue': m.write(PLAYING+4,0)
+                        elif change=='prefs': m.write(QUERY+0xca0,0)
+                        elif change=='database': m.write(live+0xc,0x10019000)
+                        elif change=='destination': m.write(QUERY+0xce0,0)
+                        elif change=='header': m.write(OTG+0x28,0)
+                        elif change=='count':
+                            m.cpu.mem_write((OTG_HEADER if removing else HEADER)+0x32,struct.pack('<H',1))
+                        elif change=='manager': m.write(UI+0x20,0)
+                        elif change=='query': m.write(UI+0x1c,0)
+                        elif change=='base': m.write(QUERY,2)
+                        return 0
+                    m.hook(0x1120bc,rebuild)
+                    m.hook(0x95958,lambda:edits.append(m.reg(0)) or 0)
+                    m.hook(0x93504,lambda:edits.append(m.reg(0)) or 1)
+                    m.hook(0xad504,lambda:0)
+                    self.assertEqual(self.run_action(m,-7 if removing else -6),int(change=='none'))
+                    self.assertEqual(builds,[live])
+                    self.assertEqual(edits,[ENTRY] if change=='none' else [])
+                    self.assertEqual(m.cpu.mem_read(PREFS+0xb76,1),bytes([change=='none']))
+                    if change!='none': self.assertFalse(m.events)
+    def test_remove_disarms_the_entry_before_native_notification(self):
+        m=self.machine(True)
+        self.assertEqual(self.run_action(m,-5),actions.REMOVE_VIEW)
+        target=self.symbols['ipod55g_actions_target']
+        m.hook(0xb2bc4,lambda:m.events.append(('target',m.read(target+12))))
+        m.hook(0x96030,lambda:0)
+        m.hook(0xad504,lambda:0)
+        self.assertEqual(self.run_action(m,-7),1)
+        self.assertEqual(m.events,[('target',0),('refresh-remove',)])
+    def test_cached_entry_matches_the_native_accessor_in_both_orders(self):
+        for removing in (False,True):
+            m=self.machine(removing)
+            live=OTG if removing else QUEUE
+            edits=[]
+            m.hook(0x95958,lambda:edits.append(m.reg(0)) or 0)
+            m.hook(0x93504,lambda:edits.append(m.reg(0)) or 1)
+            m.hook(0xad504,lambda:0)
+            for flags in (0,1,0x200,0x201,0xffff,0xfdfe):
+                m.cpu.mem_write(live+0xec,struct.pack('<H',flags))
+                for row in (0,1,2,0xffffffff):
+                    m.write(PLAYING+0x14,row)
+                    expected=m.call(0x9c838,live,1+(flags&1),(flags>>9)&1,row)
+                    view=self.run_action(m,-5)
+                    edits.clear()
+                    self.assertEqual(self.run_action(m,-7 if removing else -6),int(bool(expected)))
+                    self.assertEqual(edits,[expected] if expected else [])
+                    self.assertEqual(view,(actions.REMOVE_VIEW if removing else actions.VIEW)
+                                     if expected else actions.EMPTY_VIEW)
+    def test_open_actions_never_edits_a_different_entry(self):
+        for removing in (False,True):
+            for change in ('advance','duplicate','shuffle','replace','track','destination','database'):
+                with self.subTest(removing=removing,change=change):
+                    m=self.vm(removing)
+                    queue=OTG if removing else QUEUE
+                    for typ,key in ((2,0x7c),(3,0x9d),(3,0xb6)):
+                        self.selector_hook(m,typ,key,lambda:0)
+                    self.selector_hook(m,3,0xcc,lambda:m.events.append('flash') or 0)
+                    m.hook(0x95958,lambda:m.events.append('remove') or 0)
+                    m.hook(0x93504,lambda:m.events.append('add') or 1)
+                    m.hook(0xad504,lambda:0)
+                    self.assertEqual(m.run(actions.SCREEN,0),TRUE)
+                    if change=='advance':
+                        m.write(SECOND+0x20,TRACK+0x200);m.write(PLAYING+0x14,1)
+                    elif change=='duplicate':
+                        m.write(PLAYING+0x14,1)
+                    elif change=='shuffle':
+                        m.cpu.mem_write(queue+0xec,b'\1')
+                    elif change=='replace':
+                        m.write(ENTRY+0x10,40)
+                    elif change=='track':
+                        m.write(ENTRY+0x20,TRACK+0x200)
+                    elif change=='destination':
+                        other=OTG+0x500
+                        m.cpu.mem_write(other,bytes(m.cpu.mem_read(OTG,0x310)))
+                        m.write(QUERY+0xce0,other)
+                    else:
+                        for obj in (OTG,QUEUE):m.write(obj+0xc,0x10019000)
+                    self.assertEqual(m.run(actions.REMOVE if removing else actions.ADD,0),TRUE)
+                    self.assertEqual(m.events,[])
+                    self.assertEqual(m.cpu.mem_read(PREFS+0xb76,1),b'\0')
+                    if change!='advance':continue
+                    self.assertEqual(m.run(actions.SCREEN,0),TRUE)
+                    self.assertEqual(m.run(actions.REMOVE if removing else actions.ADD,0),TRUE)
+                    self.assertEqual(m.events[0],'remove' if removing else 'add')
+                    self.assertEqual(m.events[-1],'flash')
+    def test_remove_consumes_the_open_entry_even_if_index_is_reused(self):
+        m=self.machine(True)
+        m.hook(0x95958,lambda:m.events.append('remove') or 0)
+        m.hook(0xad504,lambda:0)
+        self.assertEqual(self.run_action(m,-7),0)
+        self.assertEqual(self.run_action(m,-5),actions.REMOVE_VIEW)
+        self.assertEqual(self.run_action(m,-7),1)
+        self.assertEqual(self.run_action(m,-7),0)
+        self.assertEqual(m.events.count('remove'),1)
     def test_stock_toggle_resources_keep_native_cycle_command(self):
         rows=actions.records(self.updates['Menu'][0x7102])
-        for row,prop in ((rows[2],0x6057),(rows[3],0x605b)):
+        self.assertEqual(word(rows[0],12),5101*4+2)
+        for row,prop in ((rows[3],0x6057),(rows[4],0x605b)):
             self.assertEqual(word(row,12),4320*4+2)
             self.assertEqual(word(row,28),0x60000000|prop)
             self.assertEqual(word(row,4),0x22)
@@ -425,8 +818,8 @@ class ActionsNative(unittest.TestCase):
         return menu
     def test_native_widgets_construct_every_context_and_resolve_actual_captions(self):
         from research_actions import Widgets
-        for view,labels in ((0x7100,['Browse Album','Browse Artist','Shuffle','Repeat','Sleep Timer','Add to On-The-Go']),
-                            (0x7107,['Browse Album','Browse Artist','Shuffle','Repeat','Sleep Timer','Remove from On-The-Go']),
+        for view,labels in ((0x7100,['Playing Next','Browse Album','Browse Artist','Shuffle','Repeat','Sleep Timer','Add to On-The-Go']),
+                            (0x7107,['Playing Next','Browse Album','Browse Artist','Shuffle','Repeat','Sleep Timer','Remove from On-The-Go']),
                             (0x710a,['Browse Album','Browse Artist','Shuffle','Repeat','Sleep Timer'])):
             m=Widgets(self.image);menu=self.widget_menu(m,view)
             self.assertEqual(m.read(menu+0xb8),len(labels))
@@ -440,11 +833,311 @@ class ActionsNative(unittest.TestCase):
         m=VMWidgets(self.image);menu=self.widget_menu(m,0x7100)
         m.write(RENDERER+0x28,menu);m.bind(0x1393,3,RENDERER);m.bind(0x13b3,35,WIDGET_SETTINGS)
         calls=[];m.hook(0x156ef4,lambda:calls.append(tuple(m.reg(i)for i in range(4))) or 0)
-        for index,key in ((2,0x6057),(3,0x605b)):
+        for index,key in ((3,0x6057),(4,0x605b)):
             m.write(m.read(menu+0xa8)+0xa4,index)
             self.assertEqual(m.run(4320,0),TRUE)
             self.assertEqual(calls[-1],(WIDGET_SETTINGS,key,0x6000,0x60be))
             self.assertEqual(m.call(0x257260,menu),index)
+
+    def sleep_player(self, rows=None):
+        from research_actions import WIDGET_SETTINGS
+        from test_disc_native import DiscSeparatorsNative
+        m,entries=DiscSeparatorsNative().library(
+            rows or [('Alpha',1,2),('Alpha',2,2),('Beta',1,1)],image=self.image)
+        owner,player,request=0x10035000,0x10038000,0x10040000
+        m.write(0x1081d9cc,PLAYING)
+        m.write(owner+0x18,UI)
+        m.write(PREFS+4,player)
+        m.write(player,PREFS)
+        m.write(player+0xc,request)
+        m.write(player+0x2768,1)
+        m.write(player+0x29a0,60000)
+        m.write(player+0x2a4,entries[0])
+        m.cpu.mem_write(request+0x2b6,b'\x01')
+        m.write(request+0x2a4,60000)
+        m.write(UI+0x448,30)
+        m.hook(0x1d3050,lambda:{0x5e00:RENDERER,0x6000:WIDGET_SETTINGS,
+                                0x6380:UI,0x3280:owner}.get(m.reg(0),0))
+        m.hook(0x156ef4,lambda:m.events.append(('setting',m.reg(1),m.reg(2),m.reg(3))))
+        m.hook(0x156ec4,lambda:0x6082)
+        m.choice=lambda:m.call(m.read(0x66c994),WIDGET_SETTINGS,0x6081,0x6000)
+        for addr in (0xa1718,0x91050,0xf4eec,0xa5034,0x10f794,0xec498,0x91054,0x1968c0):
+            m.hook(addr,lambda:0)
+        m.hook(0x10f7f8,lambda:1)
+        m.hook(0x113e10,lambda:1)
+        m.position=60000
+        m.hook(0x10bee4,lambda:m.write(m.reg(1),m.position) or 0)
+        m.tick=lambda:m.call(0xa13c4,QUERY)
+        def advance():
+            self.assertEqual(m.reg(0),player)
+            m.events.append('advance')
+            row=m.read(PLAYING+0x14)+1
+            if row<len(entries):
+                m.write(PLAYING+0x14,row)
+                m.write(player+0x2a4,entries[row])
+        m.hook(0xac148,advance)
+        def expire():
+            self.assertEqual(m.reg(0),owner)
+            self.assertEqual(m.cpu.mem_read(player+0x29b1,1),b'\0')
+            m.events.append('expiry')
+        m.hook(0x1d8cd0,expire)
+        m.hook(0xad064,lambda:m.events.append(('stop',m.reg(0),m.reg(1))))
+        m.timer_events=[]
+        m.hook(0x1d32e0,lambda:m.timer_events.append(m.reg(0)))
+        m.hook(0x21f37c,lambda:m.timer_events.append((m.reg(1),m.reg(2))))
+        # Execute Next, stop, selection and seek reset. Supply the playlist
+        # manager's resolved order, request disposal and storage services.
+        m.hook(0x196418,lambda:PLAYING)
+        m.write(PLAYING,0x10060000)
+        m.write(0x10060008,0x10060100)
+        m.hook(0x10060100,lambda:1)
+        def successor():
+            row=m.read(PLAYING+0x14)
+            self.assertEqual(m.reg(1),m.read(entries[row]+0x10))
+            if m.reg(2)&4:
+                m.write(PLAYING+0x14,row+1 if row+1<len(entries) else -1)
+            return entries[row+1] if row+1<len(entries) else 0
+        def retire():
+            self.assertFalse(m.cpu.mem_read(player+0x29b1,1)[0])
+            m.write(player+0xc,0)
+            m.events.append('stop')
+        m.hook(0x1968c0,successor)
+        # The packaged handover check can request a disk hold before EOF.
+        # Supply the power task, keeping its vote separate from system sleep.
+        m.disk_votes=[]
+        for addr in (0x94e6c,0x94d80):
+            m.hook(addr,lambda addr=addr:m.disk_votes.append((addr,m.reg(0),m.reg(1))))
+        m.hook(0x1018d8,retire)
+        m.hook(0xac6f4,lambda:self.fail('decoder started at sleep'))
+        m.hook(0xbb0f4,lambda:0)
+        m.hook(0xb2bc4,lambda:0)
+        m.hook(0x9e418,lambda:0)
+        for addr in (0xb9c70,0xa1d50,0xa1d78,0xa1d3c,0xad098,0xad6b0,0xfb894,0xb7858,
+                     0x9fc70,0xe17a0,0xa6b0c,0xd1ed0,0x2a8a44,0x2a9310,0x2a87e8,0x95fb0,
+                     0x10d9f8,0xa7ed0,0x92750):  # disk cache request
+            m.hook(addr,lambda:0)
+        m.hook(0x24672c,lambda:0x10064000)
+        m.hook(0xa8dc4,lambda:0x10065000)
+        return m,player,request,entries
+
+    def test_sleep_top_bar_uses_stock_events_and_restores_minute_text(self):
+        from research_actions import WIDGET_SETTINGS,OUT
+        track,album = (b'Track',b'Album') if getattr(self,'revision',32)>=32 else (b'Trk',b'Alb')
+        cases=[(-12,track),(-13,album)]
+        if getattr(self,'revision',33)>=33: cases.append((-17,b'Disc'))
+        for op,label in cases:
+            m,player,_,_=self.sleep_player()
+            # Retain the real Settings events including Off before arming.
+            m.hooks.pop(0x156ef4)
+            m.hook(0x25aa40,lambda:0)
+            def text():
+                self.assertEqual(m.call(m.read(0x670fb0),UI,0x53747220,0x641d,OUT),1)
+                return bytes(m.cpu.mem_read(m.read(OUT),8)).split(b'\0')[0]
+            self.assertEqual(self.run_action(m,op),1)
+            self.assertIn(0x60000007,m.timer_events)
+            self.assertIn((0x53747220,0x641d),m.timer_events)
+            self.assertEqual(text(),label)
+            m.timer_events.clear()
+            m.write(player+0x2a4,0)
+            m.position=1
+            m.tick()
+            self.assertIn(0x60000008,m.timer_events)
+            m.call(m.read(0x66c98c),WIDGET_SETTINGS,0x6081,0x6000,0x6084)
+            m.write(UI+0x458,30)
+            self.assertEqual(text(),b'30')
+
+    def test_sleep_cues_successor_at_start_or_clears_exhausted_queue(self):
+        cases=[(0,-12),(1,-13),(2,-12),(2,-13)]
+        if getattr(self,'revision',33)>=33: cases.extend(((0,-17),(2,-17)))
+        for row,op in cases:
+            with self.subTest(row=row,op=op):
+                m,player,_,entries=self.sleep_player()
+                m.write(player+0x2a4,entries[row])
+                m.write(player+0x2778,60000)
+                m.write(PLAYING+0x14,row)
+                self.assertEqual(self.run_action(m,op),1)
+                m.events.clear()
+                m.tick()
+                self.assertEqual(m.read(player+0x2a4),entries[row+1] if row<2 else 0)
+                self.assertEqual(m.read(player+0x2778),0)
+                self.assertEqual(m.read(player+0x2768),0)
+                self.assertEqual(m.events,['stop','expiry'])
+                self.assertIn(0x60000008,m.timer_events)
+
+    def test_sleep_rows_resolve_native_labels_and_setting_values(self):
+        from research_actions import Widgets
+        # Give the Settings list the new picker rows without any of
+        # the clock-specific providers needed for Apple's minute labels.
+        at,size=resources(self.image)['Menu'][0xffffff04]
+        rows=actions.records(self.image[at:at+size])
+        labels=[(0x7118,b'End of Track'),(0x7119,b'End of Album')]
+        if getattr(self,'revision',33)>=33: labels.insert(1,(0x711a,b'End of Disc'))
+        self.assertEqual(len(rows),6+len(labels))
+        copy=bytearray(self.image)
+        extend_resources(copy,{'Menu':{0x7102:struct.pack('<I',len(labels))+b''.join(rows[6:])}})
+        m=Widgets(bytes(copy))
+        menu=self.widget_menu(m,0x7100)
+        self.assertEqual(m.read(menu+0xb8),len(labels))
+        m.write(RENDERER+0x28,menu)
+        ptr,virtual=ScriptVM(self.image).member(3,0xc4)
+        for i,(key,label) in enumerate(labels):
+            m.write(m.read(menu+0xa8)+0xa4,i)
+            address=m.call(0x1bf740,m.item(menu,i))
+            self.assertEqual(bytes(m.cpu.mem_read(address,len(label)+1)),label+b'\0')
+            self.assertEqual(m.call(m.read(0x66fa6c+ptr) if virtual else ptr,RENDERER,5),key)
+
+    def test_sleep_scripts_return_from_picker_only_when_armed(self):
+        scripts=[(5105,0x7118),(5106,0x7119)]
+        if getattr(self,'revision',33)>=33: scripts.append((5118,0x711a))
+        for script,key in scripts:
+            m,player,_,_=self.sleep_player()
+            m.write(APP,0x66fe10)
+            m.bind(0x1392,2,APP)
+            m.bind(0x1393,3,RENDERER)
+            m.bind(0x13a4,33,UI)
+            history=self.history(m)
+            for atom in (4002,4328):m.call(0x1d27e8,APP,atom*4+2)
+            m.write(player+0x2768,0)
+            self.assertEqual(m.run(script,0),TRUE)
+            self.assertEqual(self.history_chain(m,history),[4328,4002])
+            self.assertEqual(m.read(UI+0x448),30)
+            m.write(player+0x2768,2)
+            self.assertEqual(m.run(script,0),TRUE)
+            self.assertEqual(self.history_chain(m,history),[4002])
+            self.assertEqual(m.choice(),key)
+
+    def test_sleep_native_expiry_never_stops_replacement_player_request(self):
+        m,player,request,_=self.sleep_player()
+        m.hooks.pop(0x1d8cd0)
+        service=0x10050000
+        m.write(service,service+0x100)
+        m.write(service+0x19c,0x10051000)
+        m.hook(0x10051000,lambda:0)
+        for addr in (0x1c1f5c,0x19a51c,0x12e520,0x15423c):m.hook(addr,lambda:service)
+        m.hook(0x197e70,lambda:1)
+        m.hook(0x12d890,lambda:0)
+        def power():
+            m.events.append('power')
+            m.write(player+0xc,request+0x400)
+            m.cpu.mem_write(request+0x400+0x2b6,b'\x01')
+        m.hook(0x1d9308,power)
+        self.assertEqual(self.run_action(m,-12),1)
+        m.events.clear()
+        m.tick()
+        self.assertEqual(m.events,['stop','power'])
+        self.assertEqual(m.read(player+0xc),request+0x400)
+
+    def test_sleep_track_waits_for_real_end_and_expires_once(self):
+        m,player,request,_=self.sleep_player()
+        self.assertEqual(self.run_action(m,-12),1)
+        self.assertEqual(m.choice(),0x7118)
+        self.assertEqual(m.read(UI+0x448),65535)
+        self.assertEqual(m.events,[('setting',0x6081,0x6000,0x6082)])
+        m.events.clear()
+        m.cpu.mem_write(request+0x2b8,b'\x01')
+        m.cpu.mem_write(PREFS+0x7e0,b'\x01')
+        m.position=59800
+        m.tick()
+        self.assertEqual(m.events,[])
+        m.position=60000
+        m.tick()
+        self.assertEqual(m.events,['stop','expiry'])
+        self.assertEqual(m.choice(),0x6082)
+
+    def test_disc_ending_follows_same_disc_before_number_or_album_change(self):
+        if getattr(self,'revision',33)<33: self.skipTest('r33 disc ending')
+        for rows in ([('Alpha',10,11),('Alpha',10,11),('Alpha',11,11)],
+                     [('Alpha',0,0),('Alpha',1,1),('Beta',1,1)]):
+            with self.subTest(rows=rows):
+                m,player,_,entries=self.sleep_player(rows)
+                self.assertEqual(self.run_action(m,-17),1)
+                m.events.clear()
+                m.tick()
+                self.assertEqual(m.choice(),0x711a)
+                self.assertEqual(m.events,['advance'])
+                m.position=59800
+                m.tick()
+                self.assertEqual(m.events,['advance'])
+                m.position=60000
+                m.tick()
+                self.assertEqual(m.events,['advance','stop','expiry'])
+                self.assertEqual(m.read(player+0x2a4),entries[2])
+                self.assertEqual(m.read(player+0x2778),0)
+                self.assertEqual(m.choice(),0x6082)
+
+    def test_disc_ending_rejects_shuffle_and_cancels_on_skip(self):
+        if getattr(self,'revision',33)<33: self.skipTest('r33 disc ending')
+        m,player,_,entries=self.sleep_player()
+        m.write(QUEUE+0xec,1)
+        self.assertEqual(self.run_action(m,-17),0)
+        self.assertEqual(m.read(UI+0x448),30)
+        m.write(QUEUE+0xec,0)
+        self.assertEqual(self.run_action(m,-17),1)
+        m.write(PLAYING+0x14,1)
+        m.write(player+0x2a4,entries[1])
+        self.assertEqual(m.choice(),0x6082)
+
+    def test_sleep_album_continues_across_discs_and_stops_at_album_change(self):
+        m,player,_,_=self.sleep_player()
+        self.assertEqual(self.run_action(m,-13),1)
+        m.events.clear()
+        m.tick()
+        self.assertEqual(m.choice(),0x7119)
+        self.assertEqual(m.events,['advance'])
+        m.hook(0x113e10,lambda:0)
+        m.tick()
+        self.assertEqual(m.events,['advance','stop','expiry'])
+
+    def test_sleep_distinguishes_artist_and_compilation_without_polling_metadata(self):
+        for compilation in (False,True):
+            m,player,_,entries=self.sleep_player()
+            for i,entry in enumerate(entries[:2]):
+                track=m.read(entry+0x20)
+                m.write(track+0x2c,i)
+                if compilation:m.cpu.mem_write(track+0x15,b'\x02')
+            self.assertEqual(self.run_action(m,-13),1)
+            m.events.clear()
+            m.position=10000
+            for addr in (0x9efe0,0x9eff8):m.hook(addr,lambda:self.fail('poll read metadata'))
+            m.tick()
+            self.assertEqual(m.events,[])
+            m.position=60000
+            if compilation:
+                # At a natural transition the new neighbor may be resolved.
+                m.write(m.read(entries[2]+0x20)+0x34,0)
+                m.tick()
+                self.assertEqual(m.events,['advance'])
+            else:
+                m.tick()
+                self.assertEqual(m.events,['stop','expiry'])
+
+    def test_sleep_cancel_skip_reorder_and_unavailable(self):
+        from research_actions import WIDGET_SETTINGS
+        for reason in ('skip','reorder','setting','off','missing'):
+            with self.subTest(reason=reason):
+                m,player,_,entries=self.sleep_player()
+                if reason=='missing':
+                    m.write(QUEUE+0xec,1)
+                    self.assertEqual(self.run_action(m,-13),0)
+                    m.write(player+0x2768,0)
+                    self.assertEqual(self.run_action(m,-12),0)
+                    self.assertEqual(m.read(UI+0x448),30)
+                    self.assertEqual(m.events,[])
+                    continue
+                self.assertEqual(self.run_action(m,-13),1)
+                if reason=='skip':
+                    m.write(PLAYING+0x14,1)
+                    m.write(player+0x2a4,entries[1])
+                elif reason=='reorder':
+                    m.write(ORDER+0x14,entries[2],entries[1])
+                else:
+                    value=0x6082 if reason=='off' else 0x6084
+                    m.call(m.read(0x66c98c),WIDGET_SETTINGS,0x6081,0x6000,value)
+                    self.assertEqual(m.events[-1],('setting',0x6081,0x6000,value))
+                m.events.clear()
+                m.tick()
+                self.assertEqual(m.events,['advance'])
+                self.assertEqual(m.choice(),0x6082)
 
     def test_native_sleep_picker_uses_sleep_setting_from_selected_action_row(self):
         from research_actions import VMWidgets,WIDGET_SETTINGS
@@ -460,7 +1153,7 @@ class ActionsNative(unittest.TestCase):
                 m.hooks.pop(m.read(0x66fa6c+ptr) if virtual else ptr,None)
             m.write(RENDERER+0x28,menu);m.bind(0x1393,3,RENDERER)
             m.bind(0x1392,2,APP);m.bind(0x13b3,35,WIDGET_SETTINGS)
-            m.write(m.read(menu+0xa8)+0xa4,4)
+            m.write(m.read(menu+0xa8)+0xa4,4 if view==0x710a else 5)
             calls=[]
             m.hook(0x156ec4,lambda:calls.append((m.reg(1),m.reg(2))) or 0)
             self.assertEqual(m.run(4326,0),TRUE)

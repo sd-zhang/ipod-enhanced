@@ -11,6 +11,17 @@ typedef unsigned int u32;
 
 struct context { u8 *query, *prefs, *otg, *item; int playing_otg; };
 
+#ifdef R52_SELECTION
+/* Compare immutable values only. Never dereference an entry saved at open. */
+static u32 opened[4];
+static int matches(struct context *c) {
+    return opened[0] == WORD(c->query, 0x44) && opened[1] == (u32)c->item &&
+           opened[2] == WORD(c->item, 0x10) && opened[3] == WORD(c->item, 0x20);
+}
+#else
+#define matches(c) 1
+#endif
+
 static int current(u8 *ui, struct context *c) {
     if (!ui || !(c->query = (u8 *)WORD(ui, 0x1c)) ||
         !(c->prefs = (u8 *)WORD(c->query, 0)))
@@ -36,6 +47,20 @@ int otg_album(u8 *ui, int operation) {
         return CALL(0x35e604, int (*)(u8 *, int))(ui, operation);
     struct context c;
     int valid = current(ui, &c);
+#ifdef R52_SELECTION
+    if (operation == -5) {
+        opened[0] = valid ? WORD(c.query, 0x44) : 0;
+        if (valid) {
+            opened[1] = (u32)c.item;
+            opened[2] = WORD(c.item, 0x10);
+            opened[3] = WORD(c.item, 0x20);
+        }
+    } else if (!valid || !matches(&c)) {
+        /* A changed entry dismisses Actions. A disabled operation keeps the
+         * menu open and lets the existing script explain unavailability. */
+        return valid && opened[0] ? -1 : 0;
+    }
+#endif
     if (operation == -5)
         return valid && c.playing_otg ? 0x6107 : 0x6100;
     if (!valid || c.playing_otg != (operation == -7))
@@ -49,7 +74,7 @@ int otg_album(u8 *ui, int operation) {
          */
         CALL(0x98b48, void (*)(u8 *))(lock);
         int success = 0;
-        if (current(ui, &c) && !c.playing_otg && WORD(c.query, 0xa70) == (u32)lock &&
+        if (current(ui, &c) && matches(&c) && !c.playing_otg && WORD(c.query, 0xa70) == (u32)lock &&
             HALF((u8 *)WORD(c.otg, 0x24), 0x2e) < 1000 &&
             CALL(0x47ea4, u8 *(*)(u8 *, u8 *, int, int))(c.item, c.otg, 0, 0)) {
             c.prefs[0xb46] = 1;

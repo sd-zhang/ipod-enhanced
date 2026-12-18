@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from native_fixture import APP, load_image
-from verify_actions_widgets import ActionsVMDisplay
+from verify_actions_widgets import ActionsVMDisplay, action_row
 from verify_resources import directory
 from unicorn import UC_HOOK_CODE
 
@@ -47,9 +47,10 @@ class NativeRepeatToggle(unittest.TestCase):
         m.call(0xe7658, m.global_slot(0x9ba), m.object(27, settings))
         m.prepare_renderer()
         m.call(0xdd19c, m.RENDERER, 0x6100, 0, 30, 300)
-        m.call(0xc60ac, m.menu, 3)
-        self.assertEqual(m.call(0x96fc4, m.menu), 3)
-        item = m.call(0x6cebc, m.read(m.menu + 0xe8), 3)
+        index = action_row(self.image, 3)
+        m.call(0xc60ac, m.menu, index)
+        self.assertEqual(m.call(0x96fc4, m.menu), index)
+        item = m.call(0x6cebc, m.read(m.menu + 0xe8), index)
         # Provider resolution ran during actual item construction.
         self.assertEqual(m.read(item + 0x18), settings)
         native_events, invalidations = [], []
@@ -90,7 +91,7 @@ class NativeRepeatToggle(unittest.TestCase):
                 self.assertEqual([m.read(event + o) for o in (4, 8, 12, 16, 20)],
                                  [0x6d656e75, 0x4d6e7543, 2155 * 4 + 2, m.menu, item])
                 self.assertEqual(bytes(m.cpu.mem_read(event + 0x19, 1)), b'\x22')
-                self.assertIn((m.menu, (54, 0, 72, 150)), invalidations)
+                self.assertIn((m.menu, (18*index, 0, 18*(index+1), 150)), invalidations)
                 # Deliver the actual event to the actual registered renderer
                 # handler; native script VM and settings handler continue here.
                 self.assertEqual(m.call(0x80870, m.RENDERER, event), 1)
@@ -106,7 +107,7 @@ class NativeRepeatToggle(unittest.TestCase):
                 self.assertFalse(any(c[0] == 'reorder' for c in changes))
                 self.assertEqual(m.read(APP + 0x104), history)
                 self.assertEqual(m.read(m.RENDERER + 0x24), m.menu)
-                self.assertEqual(m.call(0x96fc4, m.menu), 3)
+                self.assertEqual(m.call(0x96fc4, m.menu), index)
                 if playing:
                     self.assertEqual(m.read(queue + 0xdc) & 0xffff, mode)
                 ptr = m.call(0x6aec0, item)

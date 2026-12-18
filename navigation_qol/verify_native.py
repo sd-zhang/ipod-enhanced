@@ -109,6 +109,7 @@ class CompilationArtists(unittest.TestCase):
 class HoldMenu(unittest.TestCase):
     def test_handler_calls_native_home_unwind_with_animation_disabled(self):
         m = ScriptVM(self.image)
+        m.history([(1882, 0), (2108, 1900)])
         events = []
         m.write(m.global_slot(0x9a0), 0xc0000002)  # native VM true
         m.hook(0x1b828, lambda: int(m.reg(0) == APP and m.reg(1) == 1882 * 4 + 2))
@@ -130,11 +131,14 @@ class HoldMenu(unittest.TestCase):
         self.assertNotIn(home, m.freed)
         self.assertEqual(m.read(m.global_slot(0x9a0)), 0xc0000002)
         m.commands.clear()
+        lights = []
+        m.hook(0x7f41c, lambda: lights.append(1))
         before = len(m.freed)
         for _ in range(10):
             self.assertEqual(m.run(2120, m.event), 0xc0000002)
         self.assertEqual(m.read(APP + 0x104), home)
         self.assertEqual(m.commands, [])
+        self.assertEqual(len(lights), 10 if m.read(0x4b0)>0x1453465c else 0)
         self.assertNotIn(home, m.freed[before:])
         self.assertEqual(m.run(1860, m.event), 0xc0000002)  # a subsequent Menu release/back
         self.assertEqual(m.read(APP + 0x104), home)

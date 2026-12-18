@@ -64,7 +64,9 @@ class AlertPreferences(unittest.TestCase):
                         self.assertEqual(m.read(PREFS + 0xb34), before ^ bit)
                         self.assertEqual(m.read(PREFS + 0xb34) & ALERTS_DISABLED,
                                          expected & ALERTS_DISABLED)
-                    self.assertEqual(used, 0x00ffffff)
+                    revision = self.image[0x766b8:0x766bc]
+                    extra = {b'r53\0': 2, b'r54\0': 6, b'r55\0': 6, b'r56\0': 6, b'r57\0': 6, b'r58\0': 6, b'r59\0': 6, b'r60\0': 6, b'r61\0': 6, b'r62\0': 38, b'r63\0': 38, b'r64\0': 38, b'r65\0': 38, b'r66\0': 38, b'r67\0': 38, b'r68\0': 38}.get(revision, 0)
+                    self.assertEqual(used, 0x00ffffff | (extra << 24))
 
     def test_version20_through22_loader_migrations_preserve_alert_bit(self):
         for version in (20, 21, 22):
@@ -94,10 +96,11 @@ class AlertPreferences(unittest.TestCase):
                                  DEFAULT_HOME | bit)
 
     def test_factory_defaults_and_full_reset_enable_alerts(self):
-        m = PreferencesDisk(self.image, 0x00ffffff | ALERTS_DISABLED)
+        initial = 0x1fffffff if self.image[0x766b8:0x766bc] in (b'r54\0', b'r55\0', b'r56\0', b'r57\0', b'r58\0', b'r59\0', b'r60\0', b'r61\0', b'r62\0', b'r63\0', b'r64\0', b'r65\0', b'r66\0', b'r67\0', b'r68\0') else 0x01ffffff
+        m = PreferencesDisk(self.image, initial)
         m.call(0x8d9b8, PREFS + 8)
         self.assertEqual(m.read(PREFS + 0xb34), DEFAULT_HOME)
-        m.write(PREFS + 0xb34, 0x00ffffff | ALERTS_DISABLED)
+        m.write(PREFS + 0xb34, initial)
         m.call(0xbe738, PREFS)
         self.assertEqual(m.read(PREFS + 0xb34), DEFAULT_HOME)
         self.assertEqual(self.dirty(m), b'\1')

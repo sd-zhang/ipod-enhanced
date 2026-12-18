@@ -61,6 +61,8 @@ def songs_fixture(image, titles=None, viewport=False):
 
 
 class SongScroll(unittest.TestCase):
+    current_run_first = False
+
     def test_ascii_title_import_avoids_full_prefix_parser_cost(self):
         from native_fixture import NativeMachine
         from unicorn import UC_HOOK_CODE
@@ -353,7 +355,8 @@ class SongScroll(unittest.TestCase):
                     elif direction<0:
                         boundaries=[0]+[i for i in range(1,len(groups)) if groups[i]!=groups[i-1]]
                         run=max(i for i in boundaries if i<=row)
-                        expected=max((i for i in boundaries if i<run),default=0)
+                        expected=(run if self.current_run_first and row > run else
+                                  max((i for i in boundaries if i<run),default=0))
                     else:expected=row
                     result=m.call(self.symbols['songs_fast_target'],LIST,row,direction,OUT)
                     self.assertEqual((result,m.read(OUT)),(expected,groups[expected]))
@@ -377,7 +380,8 @@ class SongScroll(unittest.TestCase):
         h=m.cpu.hook_add(UC_HOOK_CODE,lambda *a:count.__setitem__(0,count[0]+1))
         try:result=m.call(self.symbols['songs_fast_target'],LIST,1999,-1,OUT)
         finally:m.cpu.hook_del(h)
-        self.assertEqual((result,m.read(OUT)),(0,ord('A')))
+        expected = (1000, ord('B')) if self.current_run_first else (0, ord('A'))
+        self.assertEqual((result, m.read(OUT)), expected)
         self.assertLess(count[0],28000,'reverse run search should avoid repeated loads and bookkeeping')
 
     def test_native_utf16_title_import_populates_cache_in_both_byte_orders(self):
@@ -447,7 +451,8 @@ class SongScroll(unittest.TestCase):
         self.assertGreater(landed, first)
         self.assertEqual(m.read(m.read(LIST+0xe4)+96), ord('ABCD'[landed//20]))
         m.wheel(-80, 10)
-        self.assertEqual(m.read(ROW+0x8c), (landed//20-1)*20)
+        expected = ((landed - 1) // 20 if self.current_run_first else landed // 20 - 1) * 20
+        self.assertEqual(m.read(ROW+0x8c), expected)
         m.timer()
         self.assertFalse(active(m))
 
@@ -474,7 +479,8 @@ class SongScroll(unittest.TestCase):
             self.assertEqual(m.read(ROW+0x8c), 40)
             m.move(-8, 10)
             self.assertEqual(m.read(ROW+0x8c), 20)
-            # Release resets the hardware producer but posts no list movement.
+            # Release never moves selection. Withhold UI dispatch here to
+            # exercise the timer fallback even on release-aware builds.
             before = m.read(ROW+0x8c)
             m.packet(0x8000001a)
             m.call(0x862dc)
@@ -705,5 +711,6 @@ if __name__ == '__main__':
     parser.add_argument('candidate', type=Path)
     args, rest = parser.parse_known_args()
     SongScroll.image = load_image(args.candidate)
+    SongScroll.current_run_first = (args.candidate.with_suffix('.artifacts') / 'r52_wheel.elf').is_file()
     SongScroll.symbols = json.loads((args.candidate.with_suffix('.artifacts')/'disc-separators-symbols.json').read_text())
     unittest.main(argv=[__file__, *rest], verbosity=2)
